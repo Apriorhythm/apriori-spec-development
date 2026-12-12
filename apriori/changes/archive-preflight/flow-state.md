@@ -1,4 +1,5 @@
 change: archive-preflight
+phase: abandoned                          # added 2026-12-12: closed in place (see next-action: SUPERSEDED); kept as precedent material, not archived, not deleted
 tier: large
 track: harden
 track-rationale: 目标与验收可陈述（复盘 P0-2 已给方向与最小改动）；但它给一个**不可逆写入**加准入条件，且 archive-merge 要开始读 change bundle 的流程文件（flow-state / tasks / ledger）——跨模块新耦合 + 守护不可逆操作，按 §2 判 Large
@@ -44,3 +45,4 @@ gates:
       F-2 `lib/resolve.js` `resolveChange` 在同名归档中取字典序最后者，因此「刚归档的 bundle 一定是后续 gate 解析到的那个」**不成立**（存在排序更后的同名归档时会解析到另一个）。这是 **resolver 自身的缺陷**，与 archive 就绪度无关 → **独立 finding，留给它自己的 change**，不进 `archive-readiness`。
       F-3 `containsReal` 在本仓有两份实现（`resolve.js:41` 要求 target 存在；`archive-merge.js:277` 容忍不存在且排除「等于根」），实测在 `reviewDirDefect` 的调用形态下行为一致（target 恒为 `<dir>/review`，永不等于 root）。存档备查，不需动作。
       F-4 phase 4 自己调 `new Date()`（`lib/archive-merge.js:753`），检查所用目录名与实际创建的可以不同。属 G3，**本轮不处理**，随 G3 一并放弃主张。
+  - 2026-12-12T20:23 note: closed in place 2026-12-12 as abandoned: superseded by archive-readiness per the owner's ruling recorded above; the bundle stays here as precedent material, not archived and not deleted (owner 2026-12-12: clean up stale in-flight changes)

@@ -1,4 +1,5 @@
 change: hotfix-channel
+phase: abandoned                          # added 2026-12-12: closed in place (see next-action: SUPERSEDED); kept as precedent material, not archived, not deleted
 tier: large
 track: harden
 track-rationale: 目标与验收可陈述（复盘 §六-4/5 已给方向与成本刻度）；但触及 RUNBOOK 流程语义 + 新概念 + 新 CLI 面 = 新子系统 → Large，全 gate 照停
@@ -30,3 +31,4 @@ gates:
   - 2026-08-13T13:55 note: STEP1 完成——KB 新鲜度核对（核心五模块 4127653 全新鲜；update.js 轻微滞后记录不处理；new/resolve 无 truth 待 STEP2 裁）；gap-report.md 成稿（G1-G10 + 人类决策清单 + 倾向组合）
   - 2026-08-13T13:55 gate② PENDING: 按执行口径停人类——gap report 呈阅
   - 2026-08-14T22:30 note: superseded——hotfix-lane 的 gate③ 裁定（owner 委托代裁）取代本 change 的范围；本 bundle 停在 gate②，作为 prior art 基线保留，不再推进也不删除
+  - 2026-12-12T20:23 note: closed in place 2026-12-12 as abandoned: superseded by hotfix-lane (archived 2026-08-14T0020); the bundle stays because hotfix-lane cites its req-v13 (owner 2026-12-12: clean up stale in-flight changes)

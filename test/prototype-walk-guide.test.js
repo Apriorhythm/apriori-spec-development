@@ -431,7 +431,7 @@ test('PW-04 Ground carries the offer, the once-per-requirement rule and the read
   const ground = EN.slice(EN.indexOf('### Ground'), EN.indexOf('### Specify'));
   assert.ok(ground.indexOf('**A runnable UI prototype among the sources.**') > ground.indexOf('**Discussion held elsewhere is source material'));
   const header = EN.slice(0, EN.search(/^## /m));
-  assert.match(flat(header), /This file is self-contained but for one guide: .* except the prototype-walk procedure, which lives in `apriori\/guides\/prototype-walk\.md` \(installed beside this copy\) and is read only when a walk runs \(§4 Ground\)\./);
+  assert.match(flat(header), /This file is self-contained but for two guides: .* except the prototype-walk procedure, which lives in `apriori\/guides\/prototype-walk\.md` \(installed beside this copy\) and is read only when a walk runs \(§4 Ground\), and the requirement-playbook procedure,/);
   const p3 = EN.match(/### P3 [\s\S]*?(?=### P4 )/);
   assert.strictEqual(crypto.createHash('sha256').update(p3[0]).digest('hex').slice(0, 16), '97a85ca560d41c70');
 });

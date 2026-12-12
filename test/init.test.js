@@ -350,7 +350,7 @@ test('IN-13 fresh init writes the manifest for exactly what it created', () => {
   const m = umManifest(root);
   assert.strictEqual(m.version, 1);
   assert.deepStrictEqual(Object.keys(m.files).sort(),
-    ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);   // S2 P3: K=2; prototype-walk-guide: the guide
+    ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', 'apriori/guides/playbook.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);   // S2 P3: K=2; prototype-walk-guide: the guide
   assert.strictEqual(m.files['apriori/runbook.md'], umSha(umPath.join(root, 'apriori', 'runbook.md')));
   assert.strictEqual(m.files['.claude/commands/apriori.md'], umSha(umPath.join(root, '.claude', 'commands', 'apriori.md')));
   assert.strictEqual(m.files['.claude/commands/apriori-discuss.md'], umSha(umPath.join(root, '.claude', 'commands', 'apriori-discuss.md')));
@@ -361,7 +361,7 @@ test('IN-13 fresh init writes the manifest for exactly what it created', () => {
   umFs.writeFileSync(umPath.join(broken, '.cursor'), 'not a dir\n');
   assert.throws(() => umInit.scaffold(broken, ['claude', 'cursor']), /ENOTDIR|EEXIST/);
   const bm = umManifest(broken);
-  for (const rel of ['apriori/runbook.md', 'apriori/guides/prototype-walk.md', '.claude/commands/apriori.md', '.claude/commands/apriori-discuss.md'])
+  for (const rel of ['apriori/runbook.md', 'apriori/guides/prototype-walk.md', 'apriori/guides/playbook.md', '.claude/commands/apriori.md', '.claude/commands/apriori-discuss.md'])
     assert.strictEqual(bm.files[rel], umSha(umPath.join(broken, rel)), rel);
   umFs.rmSync(umPath.join(broken, '.cursor'));
   const after = umUpdate.run(broken).actions;
@@ -393,7 +393,7 @@ test('IN-21 init on a project without a manifest marks it mid-migration; update 
   assert.match(act(r, 'apriori/managed.json'), /^created \(adoption pending — the runbook and command files that predate this run are still update's to adopt on proof/);
   const m0 = raw(root);
   assert.strictEqual(m0.adoptPending, true);
-  assert.deepStrictEqual(Object.keys(m0.files).sort(), ['.codex/prompts/apriori-discuss.md', '.codex/prompts/apriori.md', 'apriori/guides/prototype-walk.md']);
+  assert.deepStrictEqual(Object.keys(m0.files).sort(), ['.codex/prompts/apriori-discuss.md', '.codex/prompts/apriori.md', 'apriori/guides/playbook.md', 'apriori/guides/prototype-walk.md']);
   // a later init keeps the mark
   umFs.rmSync(umPath.join(root, '.codex', 'prompts', 'apriori-discuss.md'));
   umInit.scaffold(root, ['codex']);
@@ -420,9 +420,10 @@ test('IN-21 init on a project without a manifest marks it mid-migration; update 
   for (const f of ['.claude/commands/apriori.md', '.claude/commands/apriori-discuss.md']) assert.strictEqual(act(u, f), 'up-to-date', f);
   assert.match(act(u, '.codex/prompts/apriori.md'), /^modified \(skipped/);
   assert.strictEqual(act(u, 'apriori/guides/prototype-walk.md'), 'up-to-date');
+  assert.strictEqual(act(u, 'apriori/guides/playbook.md'), 'up-to-date');
   const m = raw(root);
   assert.ok(!('adoptPending' in m), 'the pass clears the mark');
-  assert.deepStrictEqual(Object.keys(m.files).sort(), ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', '.codex/prompts/apriori-discuss.md', '.codex/prompts/apriori.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);
+  assert.deepStrictEqual(Object.keys(m.files).sort(), ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', '.codex/prompts/apriori-discuss.md', '.codex/prompts/apriori.md', 'apriori/guides/playbook.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);
   for (const [f, h] of Object.entries(m.files)) if (f !== '.codex/prompts/apriori.md') assert.strictEqual(h, umSha(umPath.join(root, f)), f);
   // after the pass, an ordinary manifest: an unlisted file with shipped bytes is NOT adopted (UP-06 stays)
   const opencode = umPath.join(root, '.opencode', 'command', 'apriori.md');

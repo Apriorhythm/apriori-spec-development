@@ -8,7 +8,7 @@
 apriori-cli 需要 Node ≥ 22。先升级 Node,否则一切免谈。
 
 ### D2 —— 没有 apriori/ / 脚手架缺口
-未初始化(或半初始化:缺 `runbook.md`、`specs/`、`.gitignore` 的 `tmp/` 行、或 `tmp/` 目录),或者 runbook 点名的原型走查指南(`apriori/guides/prototype-walk.md`)缺失、或不是可用的普通文件(符号链接、目录、解析到项目外)。修复:`apriori init --tools <工具>`(缺脚手架——`init` 永远需要 `--tools`)或 `apriori update`(gitignore/tmp 缺口;它也会安装从没装过的指南——若它报告指南缺失,`apriori init --tools <工具>` 会重建;挡路的符号链接或目录先挪开)。目录位置上蹲着一个文件也会同样报出——换掉它。
+未初始化(或半初始化:缺 `runbook.md`、`specs/`、`.gitignore` 的 `tmp/` 行、或 `tmp/` 目录),或者 runbook 点名的指南(`apriori/guides/prototype-walk.md`、`apriori/guides/playbook.md`)缺失、或不是可用的普通文件(符号链接、目录、解析到项目外)。修复:`apriori init --tools <工具>`(缺脚手架——`init` 永远需要 `--tools`)或 `apriori update`(gitignore/tmp 缺口;它也会安装从没装过的指南——若它报告指南缺失,`apriori init --tools <工具>` 会重建;挡路的符号链接或目录先挪开)。目录位置上蹲着一个文件也会同样报出——换掉它。
 
 ### D3 —— runbook 副本与已装 CLI 不一致
 `apriori/runbook.md` 过期(或被本地改过——它是工具所有的文件)。修复:`apriori update`。

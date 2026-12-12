@@ -8,7 +8,7 @@ Run `apriori doctor` first — most entries below are its findings, keyed by the
 apriori-cli needs Node ≥ 22. Upgrade Node; nothing else will behave until you do.
 
 ### D2 — no apriori/ here / scaffold gaps
-Not initialized (or half-initialized: missing `runbook.md`, `specs/`, `.gitignore` `tmp/` line, or the `tmp/` dir), or the prototype-walk guide the runbook names (`apriori/guides/prototype-walk.md`) is missing or not a usable regular file (a symlink, a directory, a path outside the project). Fix: `apriori init --tools <tool>` (missing scaffold — `init` always needs `--tools`) or `apriori update` (gitignore/tmp gaps; it also installs a guide that was never installed — if it reports the guide missing, `apriori init --tools <tool>` recreates it; move a blocking symlink or directory aside first). A FILE sitting where a directory should be is reported the same way — replace it.
+Not initialized (or half-initialized: missing `runbook.md`, `specs/`, `.gitignore` `tmp/` line, or the `tmp/` dir), or a guide the runbook names (`apriori/guides/prototype-walk.md`, `apriori/guides/playbook.md`) is missing or not a usable regular file (a symlink, a directory, a path outside the project). Fix: `apriori init --tools <tool>` (missing scaffold — `init` always needs `--tools`) or `apriori update` (gitignore/tmp gaps; it also installs a guide that was never installed — if it reports the guide missing, `apriori init --tools <tool>` recreates it; move a blocking symlink or directory aside first). A FILE sitting where a directory should be is reported the same way — replace it.
 
 ### D3 — runbook copy differs from the installed CLI
 Your `apriori/runbook.md` is stale (or locally edited — it is tool-owned). Fix: `apriori update`.

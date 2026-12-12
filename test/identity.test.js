@@ -139,8 +139,11 @@ test('ID-06 6.1.1 is the release identity everywhere a reader meets it (release-
   assert.match(h2[2], /^## 6\.0\.0 — 2026-10-23/, `the h2 after 6.1.0 must be 6.0.0, got: ${h2[2]}`);
   assert.match(h2[3], /^## 5\.0\.0 — /, `the h2 after 6.0.0 must be 5.0.0, got: ${h2[3]}`);
   assert.doesNotMatch(cl.slice(0, cl.indexOf(h2[3])), /^## Unreleased/m);
-  assert.doesNotMatch(cl, /^### Unreleased since/m, 'every entry since 6.0.0 is filed under a release');
   const sixOneOne = cl.slice(cl.indexOf(h2[0]), cl.indexOf(h2[1]));
+  // a change landing after 6.1.1 is `### Unreleased since 6.1.1 · <name>` inside the 6.1.1 section; no other such heading exists
+  const unreleased = cl.match(/^### Unreleased since.*$/gm) || [];
+  for (const h of unreleased) assert.match(h, /^### Unreleased since 6\.1\.1 · \S/, h);
+  assert.strictEqual((sixOneOne.match(/^### Unreleased since.*$/gm) || []).length, unreleased.length, 'every Unreleased entry sits in the 6.1.1 section');
   for (const name of ['commitment-boundary', 'release-6-1-1']) {
     assert.match(sixOneOne, new RegExp(`^### ${name}\\b`, 'm'), `${name} is a subsection of 6.1.1`);
   }

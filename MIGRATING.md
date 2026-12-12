@@ -22,6 +22,14 @@ The 3.0.0 stability promise — CLI surface & flags, `--json` shapes, the delta 
 - **Contributors to this repository only** (`apriori check --self`; consumer `apriori check` never runs CK-11): the runbook's header region — everything before its first `## ` heading — must not contain a run of three or more backticks or tildes. Any such run fails CK-11 as an unsupported header format, naming the line, with or without a valid `runbook-version` entry beside it. Keep code examples below the first h2. (Owner decision 2026-10-03.)
 - `apriori update` on macOS and Windows never adopts an unrecorded guide either — see the prototype-walk-guide section below.
 
+## playbook-guide — a second guide beside the runbook
+
+- **`apriori update` installs `apriori/guides/playbook.md`** on a project that never had it and records it in `apriori/managed.json`; from then on it is refreshed like the runbook and the prototype-walk guide. A guide you edited locally is reported `modified (skipped …)` and left alone; a file of your own already at that path is reported `unmanaged` and never overwritten.
+- **The runbook now names that guide** (§4 Review & Deliver): a requirement playbook is written and run only when the owner asks for one, and the agent reads the guide in full first. No gate reads a playbook, and nothing else in a project changes.
+- **A manifest that is a symlink or hard-linked is refused.** `apriori/managed.json` must be a regular file of its own inside the project: `init` and `update` stop with `managed.json: apriori/managed.json is a symlink — …` (or `… has another hard link — …`) instead of reading or writing through it; a dangling link used to be taken for no manifest at all. Replace the link with a real file.
+- **A guide's first install is done before anything is refreshed**: when it cannot be done (the directory refuses a new file), `update` stops before rewriting the runbook or a guide, so the next run finds them as the manifest says. The report's order is unchanged.
+- **Downgrading is not supported** once the guide is recorded: a CLI from before this change refuses a manifest that lists it (`managed.json: 'apriori/guides/playbook.md' is not a refresh target`), so `init` and `update` stop until the newer CLI is back — the same limit the prototype-walk guide set.
+
 ## prototype-walk-guide — one guide beside the runbook, and no downgrade past it
 
 - **`apriori update` installs `apriori/guides/prototype-walk.md`** on a project that never had it and records it in `apriori/managed.json`; from then on it is refreshed like the runbook. A guide you edited locally is reported `modified` and left alone; one you deleted is reported missing — `apriori init --tools <t>` recreates it.

@@ -30,6 +30,21 @@ that was never built is caught by a command. VISION / VISION_cn point to the sec
 compares major.minor); MIGRATING's opening names 6.1.1 as a patch release with nothing to migrate; the cli
 identity requirement and ID-01 / ID-06 are restated for 6.1.1.
 
+### Unreleased since 6.1.1 · playbook-guide (2026-12-12) — a requirement playbook, as a second guide the runbook references
+
+`guides/playbook.md` (installed as `apriori/guides/playbook.md` by `init`, and by `update` on a project that never had it; managed like the
+prototype-walk guide — refreshed when untouched, left alone when edited, adopted only on proof) describes how to write and run a requirement
+playbook: one end-to-end run of a whole requirement on an isolated local stack through its real entry points, every step with what was done,
+what the sources say, what happened and the evidence; a kit that reruns it with one command; the problems found, classified; what was not
+covered. The runbook's header names the two guides, and §4 Review & Deliver sends the agent to this one **only when the owner asks** — it is not
+a default step and no gate reads it. `doctor` D2 reports a missing or obstructed guide for either file. The operator guide (EN/CN) tells the
+human how to ask. Generalized from the playbooks an owner wrote on requirements that have since gone to test and production, and from what those showed
+afterwards; no claim that a playbook raises correctness — it is operating material and evidence for the steps it ran. Because a second
+guide means one more first install on every existing project, three protections come with it: a manifest that is a symlink, not a regular
+file or hard-linked is refused as it stands; `init` keeps each created file's digest for the run instead of re-reading earlier files; and
+`update` does every guide's first install before it refreshes anything, so an install that cannot happen leaves nothing refreshed but unrecorded.
+Wider install hardening (paths swapped while a command runs, partial writes, what a dry run can predict) is a follow-up, not this change.
+
 ## 6.1.0 — 2026-11-01 · stamped process records, and tighter rules for runtime evidence, stored structures and source outcomes
 
 **What this version is.** The v6-dev line as of this entry: 6.0.0 plus the seven changes below, filed

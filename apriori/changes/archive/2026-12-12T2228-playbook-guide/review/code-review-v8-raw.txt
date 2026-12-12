@@ -1,0 +1,1050 @@
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.177.3
+--------
+workdir: /root/terra/asd-v62-code
+model: gpt-6.3-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a26a77-ff3b-7311-85c8-0c0b20d742ef
+--------
+user
+Round 8 (re-review), same change, now at HEAD of feature/playbook-guide (git show HEAD is the fix diff; git diff v6-dev...HEAD the whole change). One id was open after round 7: answer it on its own line as '- CR-16: ADDRESSED — <basis>' or '- CR-16: NOT ADDRESSED — <basis>', and review the fix diff with what it affects. What was done, your first suggested fix: in lib/update.js's guide loop the ownership read of a present guide is wrapped — when the guide is NOT listed and the read throws, it is reported with the existing action 'unmanaged (skipped — not created by this tool; …)' and left alone, and the run goes on to its manifest write; when the guide IS listed the error propagates as before. PB-02 gains both cases: an unreadable unlisted playbook beside an older listed runbook (the runbook is updated and its hash recorded in that same run; the retry reports it up-to-date; the user file keeps its bytes) and an unreadable listed playbook (the run still stops). The update delta's playbook requirement and PB-02 scenario say so. The advisory on the comment about next-run adoption is taken. Suite 932/932, verify GREEN (PB-01 to PB-09). This is round 8, the owner's default review-round limit: if anything substantive remains, please separate clearly what is a regression of this delivery against v6-dev on a state that exists when the command starts (inside the stated boundary) from what is a new ask for install-safety (FU-01). Print the complete review as your final message (it lands at apriori/changes/playbook-guide/review/code-review-v8.md) and end with one verdict line from §5's phrase table.
+codex
+I’ll check CR-16 against the original permission failure, then trace how the new error handling affects both guides, the manifest, and the CLI report. I’ll separate any regression from the deferred install-safety work.
+exec
+/usr/bin/zsh -lc 'git branch --show-current; git rev-parse HEAD HEAD''^ v6-dev; git show HEAD --format='"'%h' --stat -- lib/ guides/ test/ docs/ RUNBOOK.md MIGRATING.md CHANGELOG.md apriori/changes/playbook-guide/specs/; git show HEAD --format='' -- lib/ test/; git diff v6-dev...HEAD --stat -- lib/ test/ guides/ docs/ RUNBOOK.md MIGRATING.md CHANGELOG.md apriori/changes/playbook-guide/specs/; sed -n '/"'^## Open/,/''^## /p'"' apriori/changes/playbook-guide/flow-state.md | head -10; node bin/apriori.js gate --change playbook-guide --json | node -e 'let x=JSON.parse(require(\"fs\").readFileSync(0));console.log(x.result,x.checks.map(c=>[c.id,c.status,c.detail.slice(0,200)]))'" in /root/terra/asd-v62-code
+ succeeded in 0ms:
+feature/playbook-guide
+77f62f4dfde63ad2f73cfb43dd890adc5319abbe
+75f218d87c447fa5c011fb0d59f894844d430f77
+b930f6d5fed225d75d3951ebdcce5c929d317695
+77f62f4
+
+ .../changes/playbook-guide/specs/update/spec.md    |  6 ++---
+ lib/update.js                                      | 15 +++++++++--
+ test/playbook-guide.test.js                        | 30 ++++++++++++++++++++++
+ 3 files changed, 46 insertions(+), 5 deletions(-)
+diff --git a/lib/update.js b/lib/update.js
+index ec81238..02bb1d1 100644
+--- a/lib/update.js
++++ b/lib/update.js
+@@ -85,7 +85,8 @@ function run(root, opts = {}) {
+   // installed is the one step here that can fail for a reason no check above sees (the directory refuses a
+   // new file), and it throws, as it always has. Done first, that failure finds nothing refreshed: no file
+   // is left rewritten with its new hash unrecorded, and the retry sees every file as the manifest says.
+-  // (A guide created here whose record is then lost to a later failure is adopted on its bytes next run.)
++  // (A guide created here whose record is then lost to a later failure is adopted on its bytes next run —
++  // where an opened descriptor can be located; elsewhere it is held back, as PW-02 states.)
+   const guideSrcOf = (guide) => (opts.guideSrcs && opts.guideSrcs[guide.rel]) || (guide === managed.GUIDES[0] && opts.guideSrc) || guide.src;
+   const firstInstall = {};
+   for (const guide of managed.GUIDES) {
+@@ -124,7 +125,17 @@ function run(root, opts = {}) {
+   } else {
+     // ONE no-follow look: the hash judged (listed entry, or a shipped edition) and the bytes rewritten
+     // belong to the same file — a symlink swapped in after the checks is never written through
+-    const seen = managed.readPlain(root, guideAbs);
++    // an UNLISTED file that cannot even be read proves nothing about itself: it is not the tool's as far as
++    // anyone can tell, so it is left alone like any other unmanaged file — and it must not stop a run that
++    // has already refreshed the runbook (playbook-guide review CR-16). A listed guide that cannot be read
++    // still stops the run, as before.
++    let seen;
++    try { seen = managed.readPlain(root, guideAbs); }
++    catch (e) {
++      if (guideListed) throw e;
++      actions.push({ file: G, action: `unmanaged (skipped — not created by this tool; ${CURE})` });
++      continue;
++    }
+     const cur = seen && managed.hashBytes(seen.bytes);
+     const refreshGuide = () => {
+       const want = fs.readFileSync(guideSrc);
+diff --git a/test/playbook-guide.test.js b/test/playbook-guide.test.js
+index 4f2c29e..75ce375 100644
+--- a/test/playbook-guide.test.js
++++ b/test/playbook-guide.test.js
+@@ -151,6 +151,36 @@ test('PB-02 the playbook guide is installed once, then refreshed, protected or l
+   assert.match(actionOf(update.run(own).actions, PLAYBOOK), /^unmanaged \(skipped — not created by this tool/);
+   assert.strictEqual(fs.readFileSync(path.join(own, PLAYBOOK), 'utf8'), 'a playbook guide of my own\n');
+   assert.ok(!(PLAYBOOK in manifestOf(own)));
++  // present but not listed and NOT READABLE (review round 7): it proves nothing about itself, so it is unmanaged and left
++  // alone — and the run goes on: an older listed runbook refreshed in the same run is recorded, not stranded
++  const sealed = aged();
++  const srb = path.join(sealed, 'apriori', 'runbook.md');
++  fs.writeFileSync(srb, '> `runbook-version: 6.0`\n\nan older runbook the tool wrote\n');
++  const sf = manifestOf(sealed); sf['apriori/runbook.md'] = sha(srb);
++  managed.writeManifest(sealed, sf);
++  const userPb = path.join(sealed, PLAYBOOK);
++  fs.writeFileSync(userPb, 'a private playbook guide of my own\n');
++  const realOpen = fs.openSync;
++  fs.openSync = (target, ...rest) => {
++    if (target === userPb) { const e = new Error('EACCES: permission denied, open'); e.code = 'EACCES'; throw e; }
++    return realOpen(target, ...rest);
++  };
++  let un;
++  try { un = update.run(sealed); } finally { fs.openSync = realOpen; }
++  assert.match(actionOf(un.actions, PLAYBOOK), /^unmanaged \(skipped — not created by this tool/);
++  assert.strictEqual(actionOf(un.actions, 'apriori/runbook.md'), 'updated');
++  assert.strictEqual(manifestOf(sealed)['apriori/runbook.md'], sha(srb), 'the refreshed runbook is recorded in that same run');
++  assert.ok(!(PLAYBOOK in manifestOf(sealed)));
++  assert.strictEqual(fs.readFileSync(userPb, 'utf8'), 'a private playbook guide of my own\n');
++  assert.strictEqual(actionOf(update.run(sealed).actions, 'apriori/runbook.md'), 'up-to-date', 'the retry finds the runbook the tool\'s own');
++  // a LISTED guide that cannot be read still stops the run, as before
++  const listedSealed = tmp(); init.scaffold(listedSealed, ['claude']);
++  const lpb = path.join(listedSealed, PLAYBOOK);
++  fs.openSync = (target, ...rest) => {
++    if (target === lpb) { const e = new Error('EACCES: permission denied, open'); e.code = 'EACCES'; throw e; }
++    return realOpen(target, ...rest);
++  };
++  try { assert.throws(() => update.run(listedSealed), /EACCES/); } finally { fs.openSync = realOpen; }
+   // present but not listed, bytes exactly a shipped edition (an install that failed before its record): adopted on that proof
+   const orphan = aged();
+   fs.writeFileSync(path.join(orphan, PLAYBOOK), PKG_PLAYBOOK);
+ CHANGELOG.md                                       |  15 +
+ MIGRATING.md                                       |   8 +
+ RUNBOOK.md                                         |   3 +-
+ apriori/changes/playbook-guide/specs/cli/spec.md   |  23 +
+ .../changes/playbook-guide/specs/doctor/spec.md    |  15 +
+ apriori/changes/playbook-guide/specs/init/spec.md  |  48 ++
+ .../changes/playbook-guide/specs/protocol/spec.md  |  38 ++
+ .../changes/playbook-guide/specs/update/spec.md    |  75 +++
+ docs/operator.md                                   |   2 +
+ docs/operator_cn.md                                |   2 +
+ docs/troubleshooting.md                            |   2 +-
+ docs/troubleshooting_cn.md                         |   2 +-
+ guides/playbook.md                                 | 131 +++++
+ lib/doctor.js                                      |   9 +-
+ lib/init.js                                        |  17 +-
+ lib/managed.js                                     |  69 ++-
+ lib/update.js                                      |  59 ++-
+ test/doctor.test.js                                |   2 +
+ test/identity.test.js                              |   5 +-
+ test/init.test.js                                  |   9 +-
+ test/multi-command.test.js                         |   2 +-
+ test/playbook-guide.test.js                        | 525 +++++++++++++++++++++
+ test/prototype-walk-guide.test.js                  |   2 +-
+ test/update.test.js                                |  16 +-
+ 24 files changed, 1020 insertions(+), 59 deletions(-)
+## Open                  # substantive unresolved items — one line each, stable id first: - <ID>: <text>
+- O-01: the guide has not been exercised — no playbook has yet been written by an agent following it; first real use is the owner's, on the next requirement (not a blocker for archive: no gate reads a playbook, and the guide is optional operating material)
+- FU-01: follow-up → install-safety — install hardening beyond what this delivery needs, collected over review rounds 1–5: the manifest or a guide path swapped while a command runs (check-to-open window; platforms without O_NOFOLLOW); a first install's entry taken from the bytes written instead of a re-read; a failed create reported instead of thrown, with a dry run that predicts it (package copy readable; directory writable and searchable) and a summary that names held-back files in a mixed run; a create failing part-way that leaves a partial file (stage privately, publish exclusively, never delete by pathname); the write-then-read window of init's runbook copy and command files
+
+## Next                  # at most three concrete actions; the first is the resume point
+BLOCKED [
+  [
+    'C1',
+    'skipped',
+    'skipped — no test command (pass --test-cmd or add a test-cmd row to apriori/process-config.md); the binding check did not run'
+  ],
+  [ 'C2', 'n/a', 'retired in 6.0 — nothing is read' ],
+  [ 'C3', 'pass', 'legal (review)' ],
+  [ 'C4', 'n/a', 'ledger retired in 6.0 — open items live in ## Open' ],
+  [ 'C5', 'pass', '7 review doc(s), every verdict has raw evidence' ],
+  [
+    'C6',
+    'n/a',
+    'cli: no truth doc; doctor: no truth doc; init: no truth doc; protocol: no truth doc; update: no truth doc'
+  ],
+  [ 'C7', 'pass', 'every mutation delta is stamped' ],
+  [
+    'C8',
+    'blocked',
+    "code-review round 7 (revise); review-round-limit 8 (default); the independent review has not resolved (code-review round 7, revise) — the reviewer's latest verdict is what must close before the change"
+  ],
+  [
+    'C9',
+    'blocked',
+    'open item O-01 is pending: the guide has not been exercised — no playbook has yet been written by an agent following  — close it (delete the line), register it as a follow-up with its landing spot (- '
+  ]
+]
+
+exec
+/usr/bin/zsh -lc "sed -n '59,74p' apriori/changes/playbook-guide/specs/update/spec.md; sed -n '39,178p;207,262p' lib/update.js; sed -n '198,252p' lib/managed.js; sed -n '340,348p' RUNBOOK.md" in /root/terra/asd-v62-code
+ succeeded in 0ms:
+
+## ADDED Requirements
+
+### Requirement: update installs the playbook guide once and then manages it like the prototype-walk guide
+`apriori update` SHALL treat `apriori/guides/playbook.md` by its own manifest state, with the rules the prototype-walk guide's requirement states and through the same code path: never installed (not listed, not present) → installed, recorded and reported `created (first install)`, counted as a refresh in the summary; listed and unmodified → refreshed to the package's `guides/playbook.md` (`updated` / `up-to-date`) and re-hashed; listed and locally modified → `modified` and left alone; listed but missing → reported missing, never recreated; present but not listed → adopted only when its bytes are exactly a shipped edition of **this** guide (the package lists every edition's sha256 for each guide separately, and a test keeps the live playbook guide in its list) — an edition of the other guide proves nothing — and anything else there is `unmanaged` and left alone, a file that cannot be read included: an unlisted file whose bytes cannot be examined proves nothing, is reported `unmanaged`, and does not stop the run (a listed guide that cannot be read still stops it, as before); an obstruction at its path is reported and nothing is hashed or written through it. The no-follow read, the located-descriptor conditions for adoption and for an in-place rewrite, the hard-link refusal and `--dry-run` apply as they do to the prototype-walk guide. Within a run, every guide's first install is done before anything is refreshed — the runbook, a listed guide, a command file: a first install is the one step that can still fail for a reason no earlier check sees (the directory refuses a new file, the package copy cannot be read), it stops the run as it always has, and because nothing has been refreshed yet nothing is left refreshed but unrecorded — the retry finds every file exactly as the manifest says. The refreshes that follow keep their order, and the report keeps its order (the runbook, then the guides). What a failure during a later refresh leaves behind is unchanged by this change and belongs to the `install-safety` follow-up. The two guides are judged independently in one run: the state of one — missing, modified, obstructed, changed in the package — never changes what is done to the other. A CLI from before this change refuses a manifest that lists the playbook guide (`not a refresh target`) — downgrading is not supported, and MIGRATING says so.
+
+#### Scenario: PB-02 the playbook guide is installed once, then refreshed, protected or left alone by its own manifest state
+- WHEN `apriori update` runs on a project initialized before this change (the prototype-walk guide present and listed, the playbook guide neither), from the library and from the CLI, with `--dry-run`, runs again, runs after the package's playbook guide changed, runs with only the prototype-walk guide's package copy replaced, runs after the user edited the playbook guide, runs after the user deleted the listed one, runs where an unlisted user file sits at its path, where such a file cannot be read while the listed runbook is an older one, where a listed playbook guide cannot be read, where unlisted bytes are exactly the shipped guide, where unlisted bytes are an edition listed only for the prototype-walk guide and then one listed for the playbook guide, and where a directory sits at its path
+- THEN the first run creates the playbook guide byte-identical to the package's, records it and reports `created (first install)` while the prototype-walk guide is `up-to-date`; the CLI prints the creation, counts it and never says "everything already matches"; the dry run reports the creation and writes neither the guide nor its entry; the second run reports `up-to-date`; the changed package guide is `updated`, installed and re-hashed (held back `not refreshed` where no descriptor can be located) while the prototype-walk guide's bytes and entry are unchanged; replacing only the prototype-walk guide's package copy leaves the playbook guide `up-to-date`; the edited guide is `modified` and keeps its bytes; the deleted one is reported missing and not recreated; the user file is `unmanaged`, untouched and unrecorded; the unreadable one is `unmanaged` and untouched too while the runbook is `updated` and its new hash recorded in that same run, so the next run reports the runbook `up-to-date`; the unreadable listed guide stops the run; the shipped bytes are `adopted (its bytes are the shipped guide)` and recorded; the edition listed only for the other guide is `unmanaged`, and the one listed for this guide is `adopted and updated` with the package's bytes installed and recorded (adoption held back where no descriptor can be located); the directory is reported `not a regular file (skipped — …)` naming `apriori/guides/playbook.md`, nothing recorded, the prototype-walk guide still `up-to-date`; the package's edition list for the playbook guide carries the live guide, and the allowed refresh targets include it and no other path under `apriori/guides`
+
+#### Scenario: PB-08 a guide's first install happens before anything is refreshed, so one that cannot happen leaves nothing refreshed but unrecorded
+- WHEN `apriori update` runs on a project whose listed runbook and listed prototype-walk guide are both older, unmodified editions and whose playbook guide cannot be created because its package copy cannot be read; then runs again normally, then once more; and runs with `--dry-run` on a project lacking only the playbook guide
+- THEN the first run throws naming the cause, the runbook and the prototype-walk guide keep their older bytes, the manifest is byte-identical — the guide's bytes still match its entry — and no playbook guide exists; the retry reports the runbook `updated`, the prototype-walk guide `updated` with the package's bytes installed and recorded (held back `not refreshed` where no descriptor can be located) and the playbook guide `created (first install)` and recorded; the report lists the runbook, then the prototype-walk guide, then the playbook guide; and the dry run reports the creation in that same place and writes nothing
+
+## Notes
+
+// only when their bytes match a shipped template generation).
+// Returns { actions: [{file, action}] }; throws on no runbook or manifest hygiene errors.
+function run(root, opts = {}) {
+  const rb = path.join(root, 'apriori', 'runbook.md');
+  if (!fs.existsSync(rb)) throw new Error(`no apriori/runbook.md here — run 'apriori init' first`);
+  const tools = opts.tools || TOOLS;                        // test-only injection (K=2)
+  const manifest = managed.readManifest(root, tools);       // hygiene throws before any touch
+  const generations = opts.generations || managed.TEMPLATE_GENERATIONS;
+  const srcs = opts.commandSrc || TEMPLATE_SRC;
+  const dry = !!opts.dryRun;
+  const actions = [];
+  const files = manifest ? { ...manifest.files } : {};
+  // the adoption pass on proof runs while no manifest exists, and once more for a manifest marked
+  // `adoptPending` (a project init touched mid-migration); listed files keep their managed rules either
+  // way. The pass always writes the manifest — materializing it, or clearing the mark — and only when
+  // the whole run got through: a run that throws leaves the mark for the next one.
+  const adopting = manifest === null || manifest.adoptPending;
+  let manifestDirty = adopting;
+
+  // one candidate: managed semantics when listed; adoption when pre-manifest; unmanaged otherwise
+  const consider = (rel, srcAbs, adoptable) => {
+    const p = path.join(root, rel);
+    const listed = manifest && Object.prototype.hasOwnProperty.call(manifest.files, rel);
+    if (!fs.existsSync(p)) {
+      if (listed) actions.push({ file: rel, action: "missing (skipped — recreating is init's job)" });
+      return;
+    }
+    managed.assertContained(root, rel);                     // before ANY read or hash
+    const cur = managed.hashFile(p);
+    if (listed) {
+      if (cur !== manifest.files[rel]) { actions.push({ file: rel, action: `modified (skipped — locally modified; ${CURE})` }); return; }
+      const act = refresh(p, srcAbs, dry);
+      actions.push({ file: rel, action: act });
+      if (act === 'updated') { files[rel] = managed.hashBytes(fs.readFileSync(srcAbs)); manifestDirty = true; }
+      return;
+    }
+    if (adopting && adoptable(cur)) {                       // adoption on proof (no manifest yet, or one marked adoptPending)
+      const act = refresh(p, srcAbs, dry);
+      actions.push({ file: rel, action: act });
+      files[rel] = act === 'updated' ? managed.hashBytes(fs.readFileSync(srcAbs)) : cur;
+      return;
+    }
+    actions.push({ file: rel, action: `unmanaged (skipped — not created by this tool; ${CURE})` });
+  };
+
+  // First installs come before ANY refresh (playbook-guide review CR-03). Creating a guide that was never
+  // installed is the one step here that can fail for a reason no check above sees (the directory refuses a
+  // new file), and it throws, as it always has. Done first, that failure finds nothing refreshed: no file
+  // is left rewritten with its new hash unrecorded, and the retry sees every file as the manifest says.
+  // (A guide created here whose record is then lost to a later failure is adopted on its bytes next run —
+  // where an opened descriptor can be located; elsewhere it is held back, as PW-02 states.)
+  const guideSrcOf = (guide) => (opts.guideSrcs && opts.guideSrcs[guide.rel]) || (guide === managed.GUIDES[0] && opts.guideSrc) || guide.src;
+  const firstInstall = {};
+  for (const guide of managed.GUIDES) {
+    const G = guide.rel;
+    const listed = manifest && Object.prototype.hasOwnProperty.call(manifest.files, G);
+    if (listed || managed.guideObstruction(root, G) || fs.existsSync(path.join(root, G))) continue;
+    const a = managed.installGuide(root, dry, { ...guide, src: guideSrcOf(guide) });
+    firstInstall[G] = a === 'created' ? 'created (first install)' : a;
+    if (a === 'created' && !dry) { files[G] = managed.hashFile(path.join(root, G)); manifestDirty = true; }
+  }
+  // runbook: adopted unconditionally pre-manifest (its refresh is update's reason to exist)
+  consider('apriori/runbook.md', opts.runbookSrc || RUNBOOK_SRC, () => true);
+  // each guide the runbook names: listed → refreshed like any managed file (modified or missing is
+  // reported and left alone — recreating a listed file is init's job); never installed (not listed,
+  // not present) → installed and recorded now; present but not listed → adopted only on proof (its
+  // bytes are exactly a shipped edition — an install that failed before its record), else the user's
+  // and left alone. Every branch first checks what sits at the path and at apriori/guides (lstat — a
+  // symlink is never followed): an obstruction is reported and left alone before anything is hashed or written.
+  // one pass per guide (the prototype walk, the requirement playbook), each judged on its own state;
+  // opts.guideSrc / opts.guideGenerations stand in for the FIRST guide's package copy and editions,
+  // opts.guideSrcs / opts.guideGenerationsFor ({ <rel>: … }) for any guide's
+  for (const guide of managed.GUIDES) {
+  const G = guide.rel;
+  const first = guide === managed.GUIDES[0];
+  const guideAbs = path.join(root, G);
+  const guideSrc = guideSrcOf(guide);
+  if (G in firstInstall) { actions.push({ file: G, action: firstInstall[G] }); continue; }   // installed above, reported here in its usual place
+  const guideGens = (opts.guideGenerationsFor && opts.guideGenerationsFor[G]) || (first && opts.guideGenerations) || guide.generations;
+  const guideListed = manifest && Object.prototype.hasOwnProperty.call(manifest.files, G);
+  const obstruction = managed.guideObstruction(root, G);
+  if (obstruction) {
+    actions.push({ file: G, action: obstruction });
+  } else if (!fs.existsSync(guideAbs)) {
+    // not listed and not present was a first install, done above; what reaches here is a listed guide the user deleted
+    actions.push({ file: G, action: "missing (skipped — recreating is init's job)" });
+  } else {
+    // ONE no-follow look: the hash judged (listed entry, or a shipped edition) and the bytes rewritten
+    // belong to the same file — a symlink swapped in after the checks is never written through
+    // an UNLISTED file that cannot even be read proves nothing about itself: it is not the tool's as far as
+    // anyone can tell, so it is left alone like any other unmanaged file — and it must not stop a run that
+    // has already refreshed the runbook (playbook-guide review CR-16). A listed guide that cannot be read
+    // still stops the run, as before.
+    let seen;
+    try { seen = managed.readPlain(root, guideAbs); }
+    catch (e) {
+      if (guideListed) throw e;
+      actions.push({ file: G, action: `unmanaged (skipped — not created by this tool; ${CURE})` });
+      continue;
+    }
+    const cur = seen && managed.hashBytes(seen.bytes);
+    const refreshGuide = () => {
+      const want = fs.readFileSync(guideSrc);
+      if (seen.bytes.equals(want)) return 'up-to-date';
+      if (dry) return seen.st.nlink !== 1 ? LINKED : !seen.located ? UNCONFIRMED : 'updated';   // the run's own answer, predicted
+      const w = managed.writePlain(root, guideAbs, want, seen);
+      return w === 'written' ? 'updated' : w === 'changed' ? CHANGED : w === 'linked' ? LINKED : UNCONFIRMED;
+    };
+    const heldBack = (act) => act === CHANGED || act === LINKED || act === UNCONFIRMED;
+    if (!seen) actions.push({ file: G, action: CHANGED });
+    else if (guideListed) {
+      if (cur !== manifest.files[G]) actions.push({ file: G, action: `modified (skipped — locally modified; ${CURE})` });
+      else {
+        const act = refreshGuide();
+        actions.push({ file: G, action: act });
+        if (act === 'updated') { files[G] = managed.hashBytes(fs.readFileSync(guideSrc)); manifestDirty = true; }
+      }
+    } else if (guideGens.includes(cur)) {
+      // adoption RECORDS ownership on the strength of the bytes read, so it needs the read located on its
+      // descriptor too: a pathname check right after the open can be fooled into judging an outside file
+      const act = seen.located ? refreshGuide() : UNCONFIRMED;
+      if (heldBack(act)) actions.push({ file: G, action: act });
+      else {
+        actions.push({ file: G, action: act === 'updated' ? 'adopted and updated (its bytes were an earlier shipped edition)' : 'adopted (its bytes are the shipped guide)' });
+        files[G] = act === 'updated' ? managed.hashBytes(fs.readFileSync(guideSrc)) : cur;
+        manifestDirty = true;
+      }
+    } else actions.push({ file: G, action: `unmanaged (skipped — not created by this tool; ${CURE})` });
+  }
+  }
+  // protocol-required scaffolding the refreshed runbook relies on (IN-11): create if missing,
+  // NEVER modify — and each piece on its own: a lone missing tmp/ is recreated too (BD-02)
+  const gi = path.join(root, 'apriori', '.gitignore');
+  if (!fs.existsSync(gi)) {
+    if (!dry) fs.writeFileSync(gi, 'tmp/\n');
+    actions.push({ file: 'apriori/.gitignore', action: 'created' });
+  }
+  const tmpDir = path.join(root, 'apriori', 'tmp');
+  let tmpSt = null;
+  try { tmpSt = fs.lstatSync(tmpDir); } catch { /* absent */ }
+    if (up.kind === 'hand-edited') { actions.push({ file: rel, action: 'pointer (skipped — not a shipped generation; hand-edited, left alone)' }); continue; }
+    if (!dry) fs.writeFileSync(p, up.text);
+    actions.push({ file: rel, action: 'pointer updated' });
+  }
+  if (manifestDirty && !dry) managed.writeManifest(root, files);
+  // legacy 3.x layout roots: refreshing the protocol over pre-4.0 artifacts must be loud (UP-12)
+  const legacy = legacyRoots(root);
+  const warnings = legacy.length
+    ? [`legacy 3.x layout root(s) present: ${legacy.join(', ')} — migrate them into their change bundles, see MIGRATING.md (4.0): https://github.com/Apriorhythm/apriori-spec-development/blob/main/MIGRATING.md`]
+    : [];
+  return { actions, warnings };
+}
+
+const USAGE = 'usage: apriori update [--dry-run]';
+
+function cli(argv) {
+  return withStrict(argv, { sub: 'update', usage: USAGE, positionals: 0, flags: { '--dry-run': 'flag' } }, (f) => {
+    const dryRun = !!f['--dry-run'];
+    let res;
+    try { res = run(process.cwd(), { dryRun }); }
+    catch (e) { console.error('  ' + e.message); return 1; }
+    const refreshed = (a) => a === 'updated' || a === 'pointer updated' || a === 'created (first install)' || a.startsWith('adopted and updated');
+    for (const { file, action } of res.actions)
+      console.log(`  ${refreshed(action) ? '✓' : '·'} ${file}  (${action})`);
+    for (const w of res.warnings || []) console.error(`  warning: ${w}`);
+    const n = res.actions.filter((a) => refreshed(a.action)).length;
+    const modified = res.actions.filter((a) => /^modified \(skipped/.test(a.action)).length;
+    // a tool-owned path it could not bring to match: deleted, obstructed, escaping, or changed mid-install
+    const blocked = res.actions.filter((a) => /^(missing|not a regular file|not a directory|escapes the project root|changed during (?:install|refresh)|not refreshed) \(skipped/.test(a.action)).length;
+    const held = [];
+    if (modified) held.push(`${modified} modified (skipped) — locally modified, not refreshed; ${CURE}`);
+    if (blocked) held.push(`${blocked} missing or obstructed (skipped) — not refreshed; see the lines above`);
+    const v = require('../package.json').version;
+    // the summary never says "everything matches" over a file it just declined or could not refresh (BD-03)
+    console.log(n
+      ? `\n  ${n} file(s) ${dryRun ? 'would be ' : ''}refreshed to apriori-cli ${v}.`
+      : held.length
+        ? `\n  ${held.join('; ')}.`
+        : `\n  everything already matches apriori-cli ${v}.`);
+    console.log('  (user-owned files — process-config.md, specs/, changes/, rules files — are never touched.)');
+    return 0;
+  });
+}
+
+module.exports = { run, refresh, cli };
+function readPlain(root, abs) {
+  let fd;
+  try { fd = fs.openSync(abs, fs.constants.O_RDONLY | NOFOLLOW); }
+  catch (e) { if (['ELOOP', 'ENOENT', 'EISDIR', 'ENOTDIR'].includes(e.code)) return null; throw e; }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return null;
+    let real = fdLocation(fd);
+    const located = real !== null;                // whether a rewrite here could be confirmed (writePlain)
+    if (!located) { try { real = fs.realpathSync(abs); } catch { return null; } }
+    return inside(root, real) ? { bytes: fs.readFileSync(fd), st, located } : null;
+  } finally { fs.closeSync(fd); }
+}
+
+// Rewrite the file readPlain saw, in place, only when all of it holds: opened without following a
+// symlink at the last component; the same device and inode; no other hard link (one would carry the
+// rewrite to a name elsewhere); and inside the project judged on the descriptor itself. Where the
+// descriptor cannot be located it fails CLOSED — a pathname check cannot bind to the opened file —
+// and nothing is written. → 'written' | 'changed' (replaced or redirected) | 'linked' | 'unconfirmed'.
+function writePlain(root, abs, buf, seen) {
+  let fd;
+  try { fd = fs.openSync(abs, fs.constants.O_WRONLY | NOFOLLOW); }
+  catch (e) { if (['ELOOP', 'ENOENT', 'EISDIR', 'ENOTDIR'].includes(e.code)) return 'changed'; throw e; }
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.dev !== seen.st.dev || st.ino !== seen.st.ino) return 'changed';
+    if (st.nlink !== 1) return 'linked';
+    const real = fdLocation(fd);
+    if (real === null) return 'unconfirmed';
+    if (!inside(root, real)) return 'changed';
+    fs.ftruncateSync(fd, 0);
+    for (let off = 0; off < buf.length;) off += fs.writeSync(fd, buf, off, buf.length - off, off);
+    return 'written';
+  } finally { fs.closeSync(fd); }
+}
+
+function installGuide(root, dryRun, guide = GUIDES[0]) {
+  const ob = guideObstruction(root, guide.rel);
+  if (ob) return ob;
+  const abs = path.join(root, guide.rel);
+  if (fs.existsSync(abs)) return 'skipped';
+  if (dryRun) return 'created';
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  // exclusive create: whatever appeared at the path after the checks above — a file, a symlink,
+  // dangling or not — makes this fail with EEXIST; it is never followed and never overwritten.
+  // Residual, stated: apriori/guides itself swapped for a symlink out of the project between the
+  // checks and this call can still receive a NEW file there (never an overwrite) — Node has no
+  // openat, and whoever can swap directories inside the project already controls its tree.
+  try { fs.writeFileSync(abs, fs.readFileSync(guide.src), { flag: 'wx' }); }
+  catch (e) {
+    if (e.code === 'EEXIST') return `changed during install (skipped — something appeared at ${guide.rel} after the checks; left alone, rerun to judge it)`;
+    throw e;
+  }
+  return 'created';
+}
+## 5. Prompts
+
+**Verdict-line phrase table.** Every review ends with exactly one `VERDICT:` line drawn from this table — these are the machine-greppable strings that `/goal` conditions and §4's exit rules match against. CN documents quote the English strings verbatim; the verdict line itself is never translated. Three outcomes: **ACCEPT · REVISE · ESCALATE**.
+
+| Review | ACCEPT | REVISE | ESCALATE |
+|---|---|---|---|
+| contract (P3 on a contract) | `VERDICT: no major issues, ready to proceed to execution` | `VERDICT: <N> issues open` | `VERDICT: escalate` |
+| implementation (P3 on a diff) | `VERDICT: no spec-vs-code gaps` | `VERDICT: gaps found` · `VERDICT: <N> issues open` | `VERDICT: escalate` |
+
+
+exec
+/usr/bin/zsh -lc "git diff v6-dev...HEAD -- lib/init.js lib/doctor.js lib/managed.js; git diff --check v6-dev...HEAD -- lib/ test/ guides/ docs/ apriori/changes/playbook-guide/specs/ RUNBOOK.md; sed -n '90,116p' lib/managed.js; sed -n '1,38p' lib/update.js; node --test-name-pattern='"'^PB-0[456] '"' test/playbook-guide.test.js; sha256sum guides/playbook.md" in /root/terra/asd-v62-code
+ succeeded in 0ms:
+diff --git a/lib/doctor.js b/lib/doctor.js
+index 69a511b..c5ebdd1 100644
+--- a/lib/doctor.js
++++ b/lib/doctor.js
+@@ -115,14 +115,15 @@ function runDoctor(opts = {}) {
+   const giText = readIfFile(path.join(ap, '.gitignore'));
+   if (giText === null || !/^tmp\/$/m.test(giText)) gaps.push(['apriori/.gitignore missing, unreadable, or missing its tmp/ line', `apriori update`]);
+   if (!isDir(path.join(ap, 'tmp'))) gaps.push([`apriori/tmp/ ${fs.existsSync(path.join(ap, 'tmp')) ? 'is not a directory' : 'dir missing'}`, `apriori update / mkdir`]);
+-  // the guide the installed runbook names (prototype walk): judged only when the runbook names it
++  // each guide the installed runbook names (prototype walk, requirement playbook): judged only when the runbook names it
+   const rbText = readIfFile(path.join(ap, 'runbook.md'));
+   // judged the way update judges it (lstat — managed.guideBlock): what update refuses to hash or write
+   // through is a finding here too, a symlink to a perfectly good file included
+-  const { GUIDE_REL, guideBlock } = require('./managed');
+-  if (rbText !== null && rbText.includes(GUIDE_REL)) {
++  const { GUIDES, guideBlock } = require('./managed');
++  for (const { rel: GUIDE_REL } of GUIDES) {
++    if (rbText === null || !rbText.includes(GUIDE_REL)) continue;
+     const cure = `apriori update (it installs a guide never installed; if it reports the guide missing, apriori init --tools <t> recreates it)`;
+-    const b = guideBlock(cwd);
++    const b = guideBlock(cwd, GUIDE_REL);
+     if (b) gaps.push([`${GUIDE_REL} ${b.head === 'not a regular file' ? 'is not a regular file' : b.head} (${b.why}) — the runbook names it`,
+       b.cure ? `move it aside, then ${cure}` : `make the guide's path resolve inside the project, then ${cure}`]);
+     else if (!fs.existsSync(path.join(cwd, GUIDE_REL))) gaps.push([`${GUIDE_REL} missing — the runbook names it`, cure]);
+diff --git a/lib/init.js b/lib/init.js
+index 7006185..08cd63c 100644
+--- a/lib/init.js
++++ b/lib/init.js
+@@ -135,11 +135,16 @@ function scaffold(root, toolKeys, opts = {}) {
+   try { rbSt = fs.lstatSync(rbAbs); } catch { /* absent */ }
+   const adoptPending = manifest ? manifest.adoptPending
+     : !!(rbSt && rbSt.isFile() && require('./archive-merge').containsFuturePath(root, rbAbs));
++  // each created file's digest is read ONCE, when it is recorded, and kept for the rest of the run:
++  // recording a later file never re-reads an earlier one, so an edit made to an earlier file meanwhile
++  // does not become its recorded baseline (playbook-guide review CR-02 — a second guide adds a record pass)
++  const createdHash = {};
+   const record = (rel) => {
+     created.push(rel);
+     if (dry) return;
++    createdHash[rel] = managed.hashFile(path.join(root, rel));
+     const files = manifest ? { ...manifest.files } : {};
+-    for (const r of created) files[r] = managed.hashFile(path.join(root, r));
++    for (const r of created) files[r] = createdHash[r];
+     managed.writeManifest(root, files, { adoptPending });
+   };
+   const actions = [];
+@@ -152,10 +157,12 @@ function scaffold(root, toolKeys, opts = {}) {
+ 
+   // 1. apriori/ root: runbook + process-config (never clobbered) + working dirs
+   if (seed('apriori/runbook.md', RUNBOOK_SRC)) record('apriori/runbook.md');
+-  // the guide the runbook names for a prototype walk — tool-owned, one exact file
+-  const guideAct = managed.installGuide(root, dry);
+-  act(managed.GUIDE_REL, guideAct);
+-  if (guideAct === 'created') record(managed.GUIDE_REL);
++  // the guides the runbook names (a prototype walk, a requirement playbook) — tool-owned, one exact file each
++  for (const guide of managed.GUIDES) {
++    const guideAct = managed.installGuide(root, dry, guide);
++    act(guide.rel, guideAct);
++    if (guideAct === 'created') record(guide.rel);
++  }
+   seed('apriori/process-config.md', path.join(TEMPLATES, 'process-config.md'));
+   // ephemeral scratch (P7 screenshot self-checks etc.) — gitignored, never committed (IN-11)
+   const gi = path.join(root, 'apriori', '.gitignore');
+diff --git a/lib/managed.js b/lib/managed.js
+index a6276bf..77ef3f7 100644
+--- a/lib/managed.js
++++ b/lib/managed.js
+@@ -11,10 +11,14 @@ const { containsFuturePath } = require('./archive-merge');
+ 
+ const MANIFEST_REL = 'apriori/managed.json';
+ 
+-// The one guide the runbook names (§4 Ground: read it before a prototype walk). Tool-owned like the
+-// runbook — one exact file, never the directory around it (prototype-walk-guide).
++// The guides the runbook names (§4 Ground: read prototype-walk.md before a prototype walk; §4 Review &
++// Deliver: read playbook.md before a requirement playbook). Each is tool-owned like the runbook — one
++// exact file, never the directory around it (prototype-walk-guide, playbook-guide). GUIDE_REL /
++// GUIDE_SRC / GUIDE_GENERATIONS stay the prototype-walk guide's, the first entry of GUIDES.
+ const GUIDE_REL = 'apriori/guides/prototype-walk.md';
+ const GUIDE_SRC = path.join(__dirname, '..', 'guides', 'prototype-walk.md');
++const PLAYBOOK_REL = 'apriori/guides/playbook.md';
++const PLAYBOOK_SRC = path.join(__dirname, '..', 'guides', 'playbook.md');
+ 
+ // sha256 of every shipped generation, **indexed by template id**, newest first.
+ // APPEND when a template changes — UP-11 hashes each live template and asserts membership
+@@ -51,7 +55,7 @@ function hashFile(p) { return hashBytes(fs.readFileSync(p)); }
+ 
+ // the only paths update may ever refresh: the runbook + each tool's command file
+ function allowedTargets(tools) {
+-  const set = new Set(['apriori/runbook.md', GUIDE_REL]);
++  const set = new Set(['apriori/runbook.md', GUIDE_REL, PLAYBOOK_REL]);
+   for (const k of Object.keys(tools)) for (const rel of Object.values(tools[k].commands || {})) set.add(rel);
+   return set;
+ }
+@@ -60,9 +64,26 @@ const HASH_RE = /^sha256:[0-9a-f]{64}$/;
+ 
+ // → { files } | null (absent). Throws 'managed.json: <defect>' on anything untrustworthy —
+ // hygiene runs on READ, so init and update both fail closed before touching any target.
+-function readManifest(root, tools) {
++// The manifest's own path, judged as it stands before it is read or written (playbook-guide review
++// CR-01): a symlink there — dangling or not, wherever it points — is not followed, a non-file is not
++// read as one, a file with another hard link is not rewritten in place, and the path must resolve
++// inside the project. lstat, so a dangling link is not "absent". What this is NOT: a guard against the
++// path being swapped while the command runs — that belongs to the install-safety follow-up.
++function manifestFile(root) {
+   const p = path.join(root, MANIFEST_REL);
+-  if (!fs.existsSync(p)) return null;
++  let st = null;
++  try { st = fs.lstatSync(p); }
++  catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw new Error(`managed.json: ${MANIFEST_REL} cannot be examined (${e.code || e.message})`); }
++  if (st && st.isSymbolicLink()) throw new Error(`managed.json: ${MANIFEST_REL} is a symlink — the manifest is never read or written through a link (remove it and rerun)`);
++  if (st && !st.isFile()) throw new Error(`managed.json: ${MANIFEST_REL} is not a regular file`);
++  if (st && st.nlink > 1) throw new Error(`managed.json: ${MANIFEST_REL} has another hard link — rewriting it would change that other name too (make it a file of its own and rerun)`);
++  if (!containsFuturePath(root, p)) throw new Error(`managed.json: ${MANIFEST_REL} escapes the project root`);
++  return { p, present: !!st };
++}
++
++function readManifest(root, tools) {
++  const { p, present } = manifestFile(root);
++  if (!present) return null;
+   let raw;
+   try { raw = fs.readFileSync(p, 'utf8'); }
+   catch (e) { throw new Error(`managed.json: unreadable (${e.message})`); }
+@@ -93,7 +114,7 @@ function readManifest(root, tools) {
+ function writeManifest(root, files, opts = {}) {
+   const sorted = {};
+   for (const k of Object.keys(files).sort()) sorted[k] = files[k];
+-  const p = path.join(root, MANIFEST_REL);
++  const { p } = manifestFile(root);
+   fs.mkdirSync(path.dirname(p), { recursive: true });
+   const doc = { version: 1, files: sorted };
+   if (opts.adoptPending) doc.adoptPending = true;
+@@ -115,20 +136,20 @@ function assertContained(root, rel) {
+ // an escape, a symlink (dangling or not), a directory or another non-file at the path, or anything
+ // but a plain directory at apriori/guides → { head, why, cure }; null when the path is clear or a
+ // plain file. lstat throughout — a symlink is never followed. doctor reads the same judgment.
+-function guideBlock(root) {
+-  const abs = path.join(root, GUIDE_REL);
+-  if (!containsFuturePath(root, abs)) return { head: 'escapes the project root', why: `${GUIDE_REL} must resolve inside the project`, cure: null };
++function guideBlock(root, rel = GUIDE_REL) {
++  const abs = path.join(root, rel);
++  if (!containsFuturePath(root, abs)) return { head: 'escapes the project root', why: `${rel} must resolve inside the project`, cure: null };
+   let dir = null;
+   try { dir = fs.lstatSync(path.dirname(abs)); } catch { /* absent */ }
+   if (dir && !dir.isDirectory()) return { head: 'not a regular file', why: 'something other than a plain directory sits at apriori/guides', cure: 'move it and rerun' };
+   let st = null;
+   try { st = fs.lstatSync(abs); } catch { /* absent */ }
+-  if (st && !st.isFile()) return { head: 'not a regular file', why: `${st.isSymbolicLink() ? 'a symlink' : 'a directory or other non-file'} sits at ${GUIDE_REL}`, cure: 'move it and rerun' };
++  if (st && !st.isFile()) return { head: 'not a regular file', why: `${st.isSymbolicLink() ? 'a symlink' : 'a directory or other non-file'} sits at ${rel}`, cure: 'move it and rerun' };
+   return null;
+ }
+ 
+-function guideObstruction(root) {
+-  const b = guideBlock(root);
++function guideObstruction(root, rel = GUIDE_REL) {
++  const b = guideBlock(root, rel);
+   return b && `${b.head} (skipped — ${b.why}${b.cure ? '; ' + b.cure : ''})`;
+ }
+ 
+@@ -142,6 +163,18 @@ const GUIDE_GENERATIONS = [
+   'sha256:551c6686be36479d352ca3b364bd05dcdbda00b8ae40966bd50367f7c38255a7',   // prototype-walk-guide: first edition
+ ];
+ 
++// Every shipped edition of the playbook guide, newest first — same role as GUIDE_GENERATIONS. APPEND
++// when guides/playbook.md changes; PB-02 asserts the live guide is listed.
++const PLAYBOOK_GENERATIONS = [
++  'sha256:c9c3fa5b37136b7d38ccc1514a5703382b7dfb8e5fc40d41866cdf47efa44905',   // playbook-guide: first edition
++];
++
++// Every guide the tool installs and manages, in the order init and update report them.
++const GUIDES = [
++  { rel: GUIDE_REL, src: GUIDE_SRC, generations: GUIDE_GENERATIONS },
++  { rel: PLAYBOOK_REL, src: PLAYBOOK_SRC, generations: PLAYBOOK_GENERATIONS },
++];
++
+ // One look at a regular file that never follows a symlink at its last component: { bytes, st }, or
+ // null when what is there now is a symlink, a directory or another non-file, nothing, or a file outside
+ // the project. The guide's ownership judgment (hash, edition) and its rewrite both use what THIS look saw.
+@@ -198,10 +231,10 @@ function writePlain(root, abs, buf, seen) {
+   } finally { fs.closeSync(fd); }
+ }
+ 
+-function installGuide(root, dryRun) {
+-  const ob = guideObstruction(root);
++function installGuide(root, dryRun, guide = GUIDES[0]) {
++  const ob = guideObstruction(root, guide.rel);
+   if (ob) return ob;
+-  const abs = path.join(root, GUIDE_REL);
++  const abs = path.join(root, guide.rel);
+   if (fs.existsSync(abs)) return 'skipped';
+   if (dryRun) return 'created';
+   fs.mkdirSync(path.dirname(abs), { recursive: true });
+@@ -210,13 +243,13 @@ function installGuide(root, dryRun) {
+   // Residual, stated: apriori/guides itself swapped for a symlink out of the project between the
+   // checks and this call can still receive a NEW file there (never an overwrite) — Node has no
+   // openat, and whoever can swap directories inside the project already controls its tree.
+-  try { fs.writeFileSync(abs, fs.readFileSync(GUIDE_SRC), { flag: 'wx' }); }
++  try { fs.writeFileSync(abs, fs.readFileSync(guide.src), { flag: 'wx' }); }
+   catch (e) {
+-    if (e.code === 'EEXIST') return `changed during install (skipped — something appeared at ${GUIDE_REL} after the checks; left alone, rerun to judge it)`;
++    if (e.code === 'EEXIST') return `changed during install (skipped — something appeared at ${guide.rel} after the checks; left alone, rerun to judge it)`;
+     throw e;
+   }
+   return 'created';
+ }
+ 
+ module.exports = { TEMPLATE_GENERATIONS, allowedTargets, hashBytes, hashFile,
+-  readManifest, writeManifest, assertContained, GUIDE_REL, GUIDE_SRC, GUIDE_GENERATIONS, guideBlock, guideObstruction, installGuide, readPlain, writePlain };
++  readManifest, writeManifest, assertContained, GUIDE_REL, GUIDE_SRC, GUIDE_GENERATIONS, PLAYBOOK_REL, PLAYBOOK_SRC, PLAYBOOK_GENERATIONS, GUIDES, guideBlock, guideObstruction, installGuide, readPlain, writePlain };
+  let doc;
+  try { doc = JSON.parse(raw); }
+  catch (e) { throw new Error(`managed.json: invalid JSON (${e.message})`); }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('managed.json: not an object');
+  if (doc.version !== 1) throw new Error(`managed.json: unsupported version ${JSON.stringify(doc.version)} (expected 1)`);
+  if (!doc.files || typeof doc.files !== 'object' || Array.isArray(doc.files)) throw new Error('managed.json: missing files object');
+  const allowed = allowedTargets(tools);
+  for (const [rel, hash] of Object.entries(doc.files)) {
+    if (rel.includes('\\')) throw new Error(`managed.json: non-canonical key '${rel}' (keys use forward slashes)`);
+    if (path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) throw new Error(`managed.json: absolute path entry '${rel}'`);
+    if (rel.split('/').includes('..')) throw new Error(`managed.json: path escape in entry '${rel}'`);
+    if (!allowed.has(rel)) throw new Error(`managed.json: '${rel}' is not a refresh target`);
+    if (typeof hash !== 'string' || !HASH_RE.test(hash)) throw new Error(`managed.json: malformed hash for '${rel}'`);
+  }
+  // `adoptPending: true` — the project is mid-migration from before managed.json: update still owes
+  // it the one adoption pass on proof (init-premanifest-adoption). Absent = false; anything else is
+  // untrustworthy like every other defect here.
+  if (Object.prototype.hasOwnProperty.call(doc, 'adoptPending') && typeof doc.adoptPending !== 'boolean')
+    throw new Error(`managed.json: adoptPending must be true or false, not ${JSON.stringify(doc.adoptPending)}`);
+  return { files: { ...doc.files }, adoptPending: doc.adoptPending === true };
+}
+
+// opts.adoptPending keeps the mid-migration mark; every writer that is not the adoption pass
+// itself must pass it through, or the pass the project is owed is silently lost
+function writeManifest(root, files, opts = {}) {
+  const sorted = {};
+  for (const k of Object.keys(files).sort()) sorted[k] = files[k];
+'use strict';
+/*
+ * apriori update — refresh tool-owned scaffolded files after a CLI upgrade.
+ * Tool-owned: apriori/runbook.md (copied from the package's own RUNBOOK.md — single source),
+ * apriori/guides/prototype-walk.md and apriori/guides/playbook.md (the guides the runbook names, from guides/)
+ * and per-tool command files that already exist (from templates/command.md).
+ * User-owned is NEVER touched: process-config.md, specs/, changes/, review/, truth/,
+ * and the rules files the init pointer was appended to (CLAUDE.md, AGENTS.md, …).
+ * Zero deps — pure Node stdlib.
+ */
+const fs = require('fs');
+const path = require('path');
+const { TOOLS, upgradePointer } = require('./init');
+const { containsFuturePath } = require('./archive-merge');
+const { withStrict } = require('./args');
+const { legacyRoots } = require('./resolve');
+const managed = require('./managed');
+
+const PKG_ROOT = path.join(__dirname, '..');
+const RUNBOOK_SRC = path.join(PKG_ROOT, 'RUNBOOK.md');
+const { TEMPLATE_SRC } = require('./init');           // template id → shipped source path
+
+// Refresh one existing target from src; returns 'updated' | 'up-to-date'.
+function refresh(target, src, dryRun) {
+  const want = fs.readFileSync(src, 'utf8');
+  if (fs.readFileSync(target, 'utf8') === want) return 'up-to-date';
+  if (!dryRun) fs.writeFileSync(target, want);
+  return 'updated';
+}
+
+const CURE = "delete it and rerun 'apriori init --tools <t>' to hand it back to the tool";
+const CHANGED = 'changed during refresh (skipped — what sits at the path was replaced after it was read; left alone, rerun to judge it)';
+const LINKED = `not refreshed (skipped — the guide has other hard links, so rewriting it in place would change them too; ${CURE})`;
+const UNCONFIRMED = `not refreshed (skipped — this platform cannot tell where an opened file really is, so the guide is never adopted or rewritten in place here; ${CURE})`;
+
+// Refresh tool-owned files under root — but only those apriori/managed.json proves the
+// tool owns AND the user hasn't modified. Everything else is reported and left alone.
+// Pre-manifest projects are adopted on proof (runbook unconditionally; command files
+✔ PB-04 Review & Deliver sends the agent to the playbook guide only when the owner asks, and the header names both guides (2.289408ms)
+✔ PB-05 the playbook guide carries its entry, step fields and five constraints, and both operator editions tell the human how to ask (2.69676ms)
+✔ PB-06 MIGRATING names the playbook guide's first install and the downgrade limit (0.419099ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10.61462
+c9c3fa5b37136b7d38ccc1514a5703382b7dfb8e5fc40d41866cdf47efa44905  guides/playbook.md
+
+exec
+/usr/bin/zsh -lc "( git show v6-dev:lib/managed.js; printf '\\0'; git show v6-dev:lib/update.js; printf '\\0'; git show v6-dev:RUNBOOK.md; printf '\\0'; git show v6-dev:guides/prototype-walk.md; printf '\\0'; git show HEAD"'^:lib/managed.js; printf '"'\\0'; git show HEAD"'^:lib/update.js; printf '"'\\0'; git show HEAD"'^:RUNBOOK.md; printf '"'\\0'; git show HEAD"'^:guides/prototype-walk.md; printf '"'\\0'; git show HEAD"'^:guides/playbook.md; printf '"'\\0'; git show HEAD:lib/managed.js; printf '\\0'; git show HEAD:lib/update.js; printf '\\0'; git show HEAD:RUNBOOK.md; printf '\\0'; git show HEAD:guides/prototype-walk.md; printf '\\0'; git show HEAD:guides/playbook.md ) | node -e 'const realfs=require(\"fs\"),vm=require(\"vm\"),inputs=realfs.readFileSync(0,\"utf8\").split(\"\\0\"),assert=require(\"assert\");
+const root=\"/model\",ap=root+\"/apriori\",rb=ap+\"/runbook.md\",walk=ap+\"/guides/prototype-walk.md\",play=ap+\"/guides/playbook.md\",mf=ap+\"/managed.json\";
+const tag=p=>p.split(\"/\").pop().split(\".\")[0],rel=p=>p.slice(root.length+1);
+const baseline=Buffer.from(inputs[2]);
+for (const ref of [\"v6-dev\",\"HEAD"'^","HEAD"]){
+ const src={};for(const f of ["lib/managed.js","lib/update.js","RUNBOOK.md","guides/prototype-walk.md",...(ref==="v6-dev"?[]:["guides/playbook.md"])])src[f]=Buffer.from(inputs.shift());
+ for(const mode of ["unlisted","listed","readerror","pre","pending","otherGuide","bothStale","shipped"]){
+ if(ref==="v6-dev"&&mode==="listed")continue;
+ const tree=new Map(),dirs=new Set([root,ap,ap+"/tmp",ap+"/guides"]),fds=new Map(),events=[],out=[];let deny=mode==="otherGuide"?walk:play,seq=0,hits=0;
+ const err=code=>{if(code!=="ENOENT")hits++;throw Object.assign(new Error(code),{code})};
+ const st=p=>({isSymbolicLink:()=>false,isDirectory:()=>dirs.has(p),isFile:()=>tree.has(p),dev:1,ino:p,nlink:1});
+ const fs={constants:realfs.constants,existsSync:p=>dirs.has(p)||tree.has(p),lstatSync:p=>fs.existsSync(p)?st(p):err("ENOENT"),realpathSync:p=>p,mkdirSync:p=>dirs.add(p),
+ readFileSync:(p,enc)=>{if(typeof p==="number")p=fds.get(p);if(p===deny&&mode==="readerror")err("EIO");const buf=p.startsWith("/pkg/")?src[p.slice(5)]:tree.get(p);if(!buf)err("ENOENT");return enc?buf.toString():Buffer.from(buf)},
+ writeFileSync:(p,data,opts)=>{if(opts?.flag==="wx"&&fs.existsSync(p))err("EEXIST");events.push(tag(p));tree.set(p,Buffer.from(data))},
+ openSync:p=>{if(p===deny&&mode!=="readerror")err("EACCES");fds.set(++seq,p);return seq},fstatSync:fd=>st(fds.get(fd)),closeSync:fd=>fds.delete(fd),readlinkSync:p=>fds.get(Number(p.split("/").pop())),ftruncateSync:fd=>tree.set(fds.get(fd),Buffer.alloc(0)),writeSync:(fd,b)=>{events.push(tag(fds.get(fd)));tree.set(fds.get(fd),Buffer.from(b));return b.length}};
+ const mods={};const imp=id=>{if(id==="fs")return fs;if(id==="./archive-merge")return {containsFuturePath:(r,p)=>p.startsWith(r+"/")};if(id==="./resolve")return {legacyRoots:()=>[]};if(id==="./init")return {TOOLS:{}};if(id==="../package.json")return require("./package.json");if(!id.startsWith("."))return require(id);if(!["./managed","./update"].includes(id))return require("./lib/"+id.slice(2));if(mods[id])return mods[id];const mod={exports:{}};vm.runInNewContext(src["lib/"+id.slice(2)+".js"].toString(),{require:imp,module:mod,__dirname:"/pkg/lib",Buffer,process:{cwd:()=>root},console:{log:s=>out.push(s),error:s=>out.push(s)}});return mods[id]=mod.exports};
+ const managed=imp("./managed"),up=imp("./update");
+ tree.set(ap+"/.gitignore",Buffer.from("tmp/'"\\n\"));tree.set(rb,mode===\"listed\"?src[\"RUNBOOK.md\"]:baseline);tree.set(walk,mode===\"bothStale\"?Buffer.from(\"older walk\"):src[\"guides/prototype-walk.md\"]);
+ if(mode"'!=="otherGuide")tree.set(play,["shipped","listed"].includes(mode)&&ref!=="v6-dev"?src["guides/playbook.md"]:Buffer.from("user file"));
+ const files={[rel(rb)]:managed.hashBytes(tree.get(rb))};if(mode!=="otherGuide")files[rel(walk)]=managed.hashBytes(tree.get(walk));if(mode==="listed")files[rel(play)]=managed.hashBytes(tree.get(play));
+ const initial=Buffer.from(JSON.stringify({version:1,files,adoptPending:mode==="pending"}));if(mode!=="pre")tree.set(mf,initial);
+ const run=(dryRun=false)=>{try{return up.run(root,{tools:{},dryRun}).actions.map(a=>a.action.split(" ")[0]).join(",")}catch(e){return e.code}};
+ const snapshot=()=>[rb,walk,play].map(p=>{if(!tree.has(p))return "-";const hash=tree.has(mf)&&JSON.parse(tree.get(mf)).files[rel(p)];return !hash?"unlisted":managed.hashBytes(tree.get(p))===hash?"ok":"wrong"}).join("/");
+ const original=Buffer.from(tree.get(deny));const dry=run(true);assert(!events.length); const result=run();assert(tree.get(deny).equals(original));assert.strictEqual(fds.size,0);
+ if(ref==="HEAD"){assert(hits>=2);assert.strictEqual(dry,result);if(mode==="listed")assert.strictEqual(result,"EACCES");else{assert(result.includes("unmanaged"));assert(!JSON.parse(tree.get(mf)).adoptPending);assert(snapshot().startsWith("ok/"));assert(!JSON.parse(tree.get(mf)).files[rel(deny)]);}}
+ const state=snapshot(),written=events.join(",");if(ref==="HEAD"&&["listed","unlisted"].includes(mode)){const status=up.cli([]);console.log("CLI",mode,status,out.join(" "))}
+ deny=null;console.log(ref,mode,result,"writes",written,state,"retry",run(),snapshot());
+ }
+}'"'" in /root/terra/asd-v62-code
+ succeeded in 40ms:
+v6-dev unlisted up-to-date,up-to-date writes  ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+v6-dev readerror up-to-date,up-to-date writes  ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+v6-dev pre up-to-date,adopted writes managed ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+v6-dev pending up-to-date,up-to-date writes managed ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+v6-dev otherGuide EACCES writes  ok/unlisted/- retry up-to-date,adopted ok/ok/-
+v6-dev bothStale up-to-date,updated writes prototype-walk,managed ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+v6-dev shipped up-to-date,up-to-date writes  ok/ok/unlisted retry up-to-date,up-to-date ok/ok/unlisted
+HEAD^ unlisted EACCES writes runbook wrong/ok/unlisted retry modified,up-to-date,unmanaged wrong/ok/unlisted
+HEAD^ listed EACCES writes  ok/ok/ok retry up-to-date,up-to-date,up-to-date ok/ok/ok
+HEAD^ readerror EIO writes runbook wrong/ok/unlisted retry modified,up-to-date,unmanaged wrong/ok/unlisted
+HEAD^ pre EACCES writes runbook unlisted/unlisted/unlisted retry up-to-date,adopted,unmanaged ok/ok/unlisted
+HEAD^ pending EACCES writes runbook wrong/ok/unlisted retry modified,up-to-date,unmanaged wrong/ok/unlisted
+HEAD^ otherGuide EACCES writes playbook,runbook wrong/unlisted/unlisted retry modified,adopted,adopted wrong/ok/ok
+HEAD^ bothStale EACCES writes runbook,prototype-walk wrong/wrong/unlisted retry modified,modified,unmanaged wrong/wrong/unlisted
+HEAD^ shipped EACCES writes runbook wrong/ok/unlisted retry modified,up-to-date,adopted wrong/ok/ok
+CLI unlisted 0   · apriori/runbook.md  (up-to-date)   · apriori/guides/prototype-walk.md  (up-to-date)   · apriori/guides/playbook.md  (unmanaged (skipped — not created by this tool; delete it and rerun 'apriori init --tools <t>' to hand it back to the tool)) 
+  everything already matches apriori-cli 6.1.1.   (user-owned files — process-config.md, specs/, changes/, rules files — are never touched.)
+HEAD unlisted updated,up-to-date,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+CLI listed 1   EACCES
+HEAD listed EACCES writes  ok/ok/ok retry up-to-date,up-to-date,up-to-date ok/ok/ok
+HEAD readerror updated,up-to-date,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+HEAD pre updated,adopted,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+HEAD pending updated,up-to-date,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+HEAD otherGuide updated,unmanaged,created writes playbook,runbook,managed ok/unlisted/ok retry up-to-date,adopted,up-to-date ok/ok/ok
+HEAD bothStale updated,updated,unmanaged writes runbook,prototype-walk,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+HEAD shipped updated,up-to-date,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,adopted ok/ok/ok
+
+codex
+The comparison reproduced round seven’s stale runbook hash. HEAD now saves the refreshed hash in the same run, leaves the unreadable file unlisted, and reports the runbook `up-to-date` on retry. A denied read on a listed guide still stops the command. I’m checking the CLI wording against the reporting contract.
+exec
+/usr/bin/zsh -lc "rg -n 'everything already matches|everything matches|unmanaged|summary never' apriori/specs/update/spec.md apriori/changes/playbook-guide/specs/update/spec.md test/update.test.js test/playbook-guide.test.js test/prototype-walk-guide.test.js | cut -c1-410; sed -n '1,24p' apriori/changes/playbook-guide/specs/cli/spec.md; git diff v6-dev...HEAD -- RUNBOOK.md docs/operator.md; git diff HEAD"'^ HEAD --word-diff=plain -- apriori/changes/playbook-guide/specs/update/spec.md | grep -oE '"'\\{\\+["'^}]*'"\\+\\}' " in /root/terra/asd-v62-code
+ succeeded in 0ms:
+test/prototype-walk-guide.test.js:117:  // the summary counts it as a refresh (never "everything already matches" over a file it just wrote)
+test/prototype-walk-guide.test.js:122:  assert.doesNotMatch(out.stdout, /everything already matches/);
+test/prototype-walk-guide.test.js:148:  // an unlisted user file at the path → unmanaged, untouched
+test/prototype-walk-guide.test.js:152:  assert.match(actionOf(update.run(foreign).actions, GUIDE), /^unmanaged \(skipped/);
+test/prototype-walk-guide.test.js:320:  // batch review guide-3: the summary never says everything matches over a guide it could not refresh
+test/prototype-walk-guide.test.js:325:    assert.doesNotMatch(o.stdout, /everything already matches/);
+apriori/changes/playbook-guide/specs/update/spec.md:30:`apriori update` SHALL consult `apriori/managed.json` (`{ "version": 1, "files": { "<relative path>": "sha256:<64hex>" } }`, hashes over the exact bytes the tool last wrote, never line-ending-normalized) and refresh a candidate file only when the manifest lists it AND its current content hash equals the recorded hash; after a real write the entry is upd
+apriori/changes/playbook-guide/specs/update/spec.md:34:- THEN update leaves it byte-identical, reports `unmanaged` with the cure hint, and exits 0
+apriori/changes/playbook-guide/specs/update/spec.md:46:- THEN the matching files are adopted (up-to-date / refreshed respectively), the arbitrary one is `unmanaged` and untouched, the runbook refreshes as before, the guides init wrote are each adopted on their bytes (where an opened descriptor can be located; elsewhere they are held back `not refreshed` and left out), and the manifest is written covering ex
+apriori/changes/playbook-guide/specs/update/spec.md:63:`apriori update` SHALL treat `apriori/guides/playbook.md` by its own manifest state, with the rules the prototype-walk guide's requirement states and through the same code path: never installed (not listed, not present) → installed, recorded and reported `created (first install)`, counted as a refresh in the summary; listed and unmodified → refreshe
+apriori/changes/playbook-guide/specs/update/spec.md:67:- THEN the first run creates the playbook guide byte-identical to the package's, records it and reports `created (first install)` while the prototype-walk guide is `up-to-date`; the CLI prints the creation, counts it and never says "everything already matches"; the dry run reports the creation and writes neither the guide nor its entry; the second run r
+apriori/specs/update/spec.md:25:`apriori update` SHALL consult `apriori/managed.json` (`{ "version": 1, "files": { "<relative path>": "sha256:<64hex>" } }`, hashes over the exact bytes the tool last wrote, never line-ending-normalized) and refresh a candidate file only when the manifest lists it AND its current content hash equals the recorded hash; after a real write the entry is updated to the new content
+apriori/specs/update/spec.md:29:- THEN update leaves it byte-identical, reports `unmanaged` with the cure hint, and exits 0
+apriori/specs/update/spec.md:41:- THEN the matching files are adopted (up-to-date / refreshed respectively), the arbitrary one is `unmanaged` and untouched, the runbook refreshes as before, the guide init wrote is adopted on its bytes (where an opened descriptor can be located; elsewhere it is held back `not refreshed` and left out), and the manifest is written covering exactly those (except under `--dry-ru
+apriori/specs/update/spec.md:59:`apriori update` SHALL treat `apriori/guides/prototype-walk.md` by its manifest state: never installed (not listed, not present) → install it and record it, reported `created (first install)` and counted as a refresh in the summary; listed and unmodified → refreshed to the package's guide (`updated` / `up-to-date`) and re-hashed; listed and locally modified → reported `
+apriori/specs/update/spec.md:63:- THEN the first run creates the guide byte-identical to the package's, records it and reports `created (first install)` with the summary counting it; the second reports `up-to-date`; the changed package guide is `updated`, its new bytes installed and re-hashed; the edited guide is reported `modified` and keeps its bytes and its entry; the deleted one is reported missing and 
+test/playbook-guide.test.js:107:  assert.doesNotMatch(out.stdout, /everything already matches/);
+test/playbook-guide.test.js:148:  // present but not listed, arbitrary bytes: the user's — unmanaged, untouched, no entry
+test/playbook-guide.test.js:151:  assert.match(actionOf(update.run(own).actions, PLAYBOOK), /^unmanaged \(skipped — not created by this tool/);
+test/playbook-guide.test.js:154:  // present but not listed and NOT READABLE (review round 7): it proves nothing about itself, so it is unmanaged and left
+test/playbook-guide.test.js:170:  assert.match(actionOf(un.actions, PLAYBOOK), /^unmanaged \(skipped — not created by this tool/);
+test/playbook-guide.test.js:200:  assert.match(actionOf(viaWalkTable.actions, PLAYBOOK), /^unmanaged \(skipped/, 'an edition listed for the OTHER guide is not proof for this one');
+test/playbook-guide.test.js:364:  assert.match(hardFlat, /A step skipped, blocked, or cut by a bound is reported as that; a page step replaced by an interface call is reported as not run\. The summary never says "all passed" over a run that did not reach its last step\./);
+test/update.test.js:49:  assert.match(String(byFile['.claude/commands/apriori-discuss.md']), /unmanaged/,
+test/update.test.js:54:  // only the entry it never registered stays `unmanaged` — a settled state too, not a pending
+test/update.test.js:59:  assert.match(String(second[DISCUSS]), /unmanaged/,
+test/update.test.js:60:    `an un-registered entry must stay unmanaged on re-run: ${second[DISCUSS]}`);
+test/update.test.js:146:  assert.ok(row && /unmanaged/.test(row.action), JSON.stringify(actions));
+test/update.test.js:209:  assert.ok(/unmanaged/.test(byFile['.opencode/command/apriori.md']), JSON.stringify(byFile));
+<!-- apriori-base: sha256:9bffd4a8b445054240894328ead01f58bce67ba0f2cd9bc4c71f21cf686fde91 -->
+# Delta — cli (playbook-guide)
+
+## MODIFIED Requirements
+
+### Requirement: the package's release identity is the current release
+The package SHALL identify itself as release `6.1.1` everywhere a reader meets a version: `package.json` and `apriori --version` say `6.1.1`; the packaged runbook's header says `runbook-version: 6.1` (CK-11 compares major.minor, and a patch release leaves a project's copy as it is); the CHANGELOG's first second-level heading is the `6.1.1` release, then `6.1.0`, `6.0.0` and `5.0.0`; every entry written since 6.0.0 is a subsection of a release — a change that lands after `6.1.1` and before the next release is a `### Unreleased since 6.1.1 · <name>` subsection of the `6.1.1` section, and no other `### Unreleased since` heading and no `## Unreleased` heading above `5.0.0` exists; the `6.1.1` section says it changes neither the CLI nor the runbook and states the evidence as it stands, including that an archived change that passed review can still contain defects, and the `6.1.0` section keeps its subsections and its note that the stored-value result is not a general guarantee of zero data loss; MIGRATING's opening names 6.0.0 as the first release of the 6 line, 6.1.0 as a minor release with nothing to migrate from 6.0.0 and 6.1.1 as a patch release with nothing to migrate from 6.1.0, and no section is labelled `(Unreleased)`; and no runtime message names the retired working stage `6.2`.
+
+#### Scenario: ID-01 in the packed directory, --version, the runbook header, the installed copy and update's target agree
+- WHEN the package is packed with `npm pack` and, from the packed `bin`, `--version`, `init --tools claude --yes` in a fresh project, `update` there and `check --self` in the packed tree are run
+- THEN `--version` prints `6.1.1`, the packed runbook header is `6.1` and byte-identical to the source runbook and to the project's installed copy, `update` reports the runbook up-to-date and `everything already matches apriori-cli 6.1.1`, and CK-11 raises nothing
+
+#### Scenario: ID-06 6.1.1 is the release identity everywhere a reader meets it
+- WHEN `package.json`, the `RUNBOOK.md` header, the `CHANGELOG.md` second-level and third-level headings, the `MIGRATING.md` opening and every `lib/` and `bin/` source with its comments stripped are read
+- THEN the version is `6.1.1` and the header `6.1`; the CHANGELOG's `## ` headings run `6.1.1 — 2026-12-12`, `6.1.0 — 2026-11-01`, `6.0.0 — 2026-10-23`, `5.0.0`, with no `## Unreleased` before `5.0.0`, and every `### Unreleased since` heading reading `### Unreleased since 6.1.1 · <name>` inside the `6.1.1` section; the `6.1.1` section carries the subsections `commitment-boundary` and `release-6-1-1`, says there is no change to the CLI or the runbook and that an archived change that passed review can still contain defects; the `6.1.0` section still carries `gates-note-command`, `runtime-evidence-not-reviewable`, `discriminating-examples`, `ground-writeback-trace`, `writeback-fate-default`, `source-conflict-entry-points`, `preserve-source-outcomes` and `release-6-1-0` and says the stored-value result is not a general guarantee of zero data loss; MIGRATING says 6.0.0 is the first release of the 6 line, 6.1.0 is a minor release with nothing to migrate from 6.0.0 and 6.1.1 is a patch release with nothing to migrate from 6.1.0, and carries no `(Unreleased)`; and no source string contains `6.2`, while `lib/gate.js` carries `retired in 6.0 — nothing is read` and `ledger retired in 6.0 — open items live in ## Open`
+
+#### Scenario: ID-07 every install line a reader meets installs the published package
+- WHEN README.md, README_cn.md, RUNBOOK.md, docs/ci.md, docs/ci_cn.md, MIGRATING.md, every file under docs/, guides/ and templates/ are read
+- THEN README's Quickstart block and its install sentence, RUNBOOK §0 and both CI pages carry `npm i -g apriori-cli` (the CI pages as `apriori-cli@6`), and none of the files contains `github:Apriorhythm/apriori-spec-development` or `#v6-dev`
+
+## Notes
+
+release-6-1-1 forbade every `### Unreleased since` heading, which is right at a release and wrong the day after: the first change after 6.1.1 needs a place in the CHANGELOG. The 6.0.0-era convention is restored for entries after 6.1.1.
+diff --git a/RUNBOOK.md b/RUNBOOK.md
+index e82b1b0..b00c30f 100644
+--- a/RUNBOOK.md
++++ b/RUNBOOK.md
+@@ -3,7 +3,7 @@
+ > `runbook-version: 6.1` · upstream: `https://github.com/Apriorhythm/apriori-spec-development`
+ > Local state lives ONLY in `apriori/process-config.md` and the flow-state file — this file is stateless, so **upgrading = overwriting it with the upstream version**.
+ 
+-> **Audience: AI agents** (plus `docs/operator.md` in the apriori-cli repository for the human operating them). This file is self-contained but for one guide: everything an agent needs at runtime is here — hard rules, state machine, artifact paths, prompts — except the prototype-walk procedure, which lives in `apriori/guides/prototype-walk.md` (installed beside this copy) and is read only when a walk runs (§4 Ground).
++> **Audience: AI agents** (plus `docs/operator.md` in the apriori-cli repository for the human operating them). This file is self-contained but for two guides: everything an agent needs at runtime is here — hard rules, state machine, artifact paths, prompts — except the prototype-walk procedure, which lives in `apriori/guides/prototype-walk.md` (installed beside this copy) and is read only when a walk runs (§4 Ground), and the requirement-playbook procedure, which lives in `apriori/guides/playbook.md` (installed beside this copy) and is read only when the owner asks for a playbook (§4 Review & Deliver).
+ > The **why** — concepts, tool setup, worked example — lives in the human handbook: `README.md` and `docs/concepts.md` in the apriori-cli repository (not necessarily beside this copy); the tool's finer behavior (verdict parsing, the CAS algorithm, verify's diagnostic classes) is in that repository's `docs/cli.md` (the CLI reference) and `docs/troubleshooting.md`, read when a command's output needs decoding. Where the two disagree on operational detail, **this runbook is canonical**.
+ 
+ **Operating principles (twelve sentences; the sections below are their operational detail):**
+@@ -327,6 +327,7 @@ KB docs have two sections with **opposite truth directions** (§5 P5): `Contract
+ - **An archive is not a release.** `apriori archive` declares only the state it just judged (whether the implementation and the critical evidence are complete); its third line says exactly that, verbatim — `delivery: an archive is not a release` — and it never poses as a release or external acceptance. (The flow-state `delivery:` field is retired; a legacy line is read and ignored.) **The archived bundle is frozen: nothing, including `phase:`, is written back to it.** A defect found afterwards becomes a short outcome note or a new change.
+ - **Exit (normal path).** By default: do not rerun the test command separately before step 2's gate — `--test-cmd` already ran it; do not rerun `apriori verify`, `check`, `gate`, or `status` after archive — step 2 already bound C1 on these inputs, step 3 already re-checked archive's own readiness and CAS, nothing changed between them, so none of the four learns anything new; and do not narrate the full review, flow-state, or command output back to the human. Exit is: delta specs merged + the precondition KB diff, human-approved (same-repo layout: that's just PR review).
+ - **Re-verify instead, whenever:** review returns REVISE and product code or tests changed; archive reports a conflict, CAS, readiness, or structural problem; a business file changes between gate (action 2) and archive (action 3); or `apriori check` fails — any of these returns the change to Build & Test and a fresh gate; nothing archives on a partial pass. **On REVISE, start that round in a fresh session with a Fix Packet** (§0).
++- **A requirement playbook — only when the owner asks.** A playbook is one end-to-end run of a whole requirement through its real entry points on an isolated local stack — every step recording what was done, what the sources say should happen, what happened and where the evidence is — written for the owner and the tester and organized around the requirement, not around one change. It is not a default step and not a gate: `verify`, `gate` and `archive` do not read it, no change waits for one, and it replaces neither the scenario tests nor the independent review. When the owner asks for one — in the goal, or in so many words — **read `apriori/guides/playbook.md` in full before you write or run it, and follow it.** What a step expects comes from the sources, the contract or a recorded owner decision, never from what the code does; a defect it finds is disposed like a review finding (above); real side effects stay under §1's hard rule.
+ 
+ ### ABANDONED — a legal exit at any point
+ 
+diff --git a/docs/operator.md b/docs/operator.md
+index 9b9baab..3a4b8fd 100644
+--- a/docs/operator.md
++++ b/docs/operator.md
+@@ -52,6 +52,8 @@ Stop and report only at §1 R1's stops: an escalation (a `VERDICT: escalate`, or
+ 
+ **Prototype walk (optional, before the contract):** when a requirement comes with a runnable UI prototype, the agent offers a walk once — when it registers the requirement's sources — and you can also ask for one yourself: *"Walk the prototype `<path>` against `<PRD>` per `apriori/guides/prototype-walk.md`, scope `<pages>`."* The agent explores the prototype systematically and leaves a checklist — columns, fields, option values with their keys, states, exact texts, the prototype's own defects — that the contract and a later independent check work from. It needs a local server and a browser-automation tool (Playwright or an equivalent) on the machine; without them it reports what it could not exercise. The checklist is source material: it authorizes nothing, and where the requirement does not settle whether to reproduce a prototype defect, that is your call.
+ 
++**Requirement playbook (optional, before the requirement goes to test — only when you ask):** one end-to-end run of the whole requirement on an isolated local stack, across its changes, through the interfaces the pages call and then the pages themselves. Ask for it yourself — in the goal, or with one sentence: *"Write and run a playbook for `<requirement>` per `apriori/guides/playbook.md`, on `<stack>`, covering `<changes>`."* The agent leaves three things beside the requirement's sources: `playbook.md` (every step — what was done, what the sources say should happen, what happened, where the evidence is — plus the problems found and what was not covered), an evidence folder a tester can open, and a kit that reruns everything with one command. It needs a local stack with a stand-in for every external system, and a browser-automation tool for the page steps; what it could not run it lists as not covered. It is not a gate and no command reads it; it replaces neither the scenario tests nor the independent review; a defect it finds goes back into a change like a review finding; and it authorizes nothing — the acceptance script above is still yours to hand over, and real side effects still need your one-shot authorization.
++
+ **What you personally decide (there are five, and no others):**
+ 
+ 1. **An escalation** — a `VERDICT: escalate`, or a family that went past its one automatic re-review without your release (§1 R4). `apriori status --change <name> --escalation` prints it and exits 3. Answer with `reframe <family> round <n> <split|tests|redo|accept-risk> — <reason>` in `gates:`. Escalate the bar, never quietly lower it.
+{+alone, a file that cannot be read included: an unlisted file whose bytes cannot be examined proves nothing, is reported `unmanaged`, and does not stop the run (a listed guide that cannot be read still stops it, as before);+}
+{+such a file cannot be read while the listed runbook is an older one, where a listed playbook guide cannot be read, where+}
+{+unreadable one is `unmanaged` and untouched too while the runbook is `updated` and its new hash recorded in that same run, so the next run reports the runbook `up-to-date`; the unreadable listed guide stops the run; the+}
+
+exec
+/usr/bin/zsh -lc "( git show v6-dev:lib/managed.js; printf '\\0'; git show v6-dev:lib/update.js; printf '\\0'; git show v6-dev:RUNBOOK.md; printf '\\0'; git show v6-dev:guides/prototype-walk.md; printf '\\0'; git show HEAD"'^:lib/managed.js; printf '"'\\0'; git show HEAD"'^:lib/update.js; printf '"'\\0'; git show HEAD"'^:RUNBOOK.md; printf '"'\\0'; git show HEAD"'^:guides/prototype-walk.md; printf '"'\\0'; git show HEAD"'^:guides/playbook.md; printf '"'\\0'; git show HEAD:lib/managed.js; printf '\\0'; git show HEAD:lib/update.js; printf '\\0'; git show HEAD:RUNBOOK.md; printf '\\0'; git show HEAD:guides/prototype-walk.md; printf '\\0'; git show HEAD:guides/playbook.md ) | node -e 'const realfs=require(\"fs\"),vm=require(\"vm\"),inputs=realfs.readFileSync(0,\"utf8\").split(\"\\0\"),assert=require(\"assert\");
+const root=\"/model\",ap=root+\"/apriori\",rb=ap+\"/runbook.md\",walk=ap+\"/guides/prototype-walk.md\",play=ap+\"/guides/playbook.md\",mf=ap+\"/managed.json\";
+const tag=p=>p.split(\"/\").pop().split(\".\")[0],rel=p=>p.slice(root.length+1);
+const baseline=Buffer.from(inputs[2]);
+for (const ref of [\"v6-dev\",\"HEAD"'^","HEAD"]){
+ const src={};for(const f of ["lib/managed.js","lib/update.js","RUNBOOK.md","guides/prototype-walk.md",...(ref==="v6-dev"?[]:["guides/playbook.md"])])src[f]=Buffer.from(inputs.shift());
+ for(const mode of ["unlisted","listed","readerror","pre","pending","otherGuide","bothStale","shipped"]){
+ if(ref!=="HEAD"||!["listed","unlisted"].includes(mode))continue;
+ const tree=new Map(),dirs=new Set([root,ap,ap+"/tmp",ap+"/guides"]),fds=new Map(),events=[],out=[];let deny=mode==="otherGuide"?walk:play,seq=0,hits=0;
+ const err=code=>{if(code!=="ENOENT")hits++;throw Object.assign(new Error(code),{code})};
+ const st=p=>({isSymbolicLink:()=>false,isDirectory:()=>dirs.has(p),isFile:()=>tree.has(p),dev:1,ino:p,nlink:1});
+ const fs={constants:realfs.constants,existsSync:p=>dirs.has(p)||tree.has(p),lstatSync:p=>fs.existsSync(p)?st(p):err("ENOENT"),realpathSync:p=>p,mkdirSync:p=>dirs.add(p),
+ readFileSync:(p,enc)=>{if(typeof p==="number")p=fds.get(p);if(p===deny&&mode==="readerror")err("EIO");const buf=p.startsWith("/pkg/")?src[p.slice(5)]:tree.get(p);if(!buf)err("ENOENT");return enc?buf.toString():Buffer.from(buf)},
+ writeFileSync:(p,data,opts)=>{if(opts?.flag==="wx"&&fs.existsSync(p))err("EEXIST");events.push(tag(p));tree.set(p,Buffer.from(data))},
+ openSync:p=>{if(p===deny&&mode!=="readerror")err("EACCES");fds.set(++seq,p);return seq},fstatSync:fd=>st(fds.get(fd)),closeSync:fd=>fds.delete(fd),readlinkSync:p=>fds.get(Number(p.split("/").pop())),ftruncateSync:fd=>tree.set(fds.get(fd),Buffer.alloc(0)),writeSync:(fd,b)=>{events.push(tag(fds.get(fd)));tree.set(fds.get(fd),Buffer.from(b));return b.length}};
+ const mods={};const imp=id=>{if(id==="fs")return fs;if(id==="./archive-merge")return {containsFuturePath:(r,p)=>p.startsWith(r+"/")};if(id==="./resolve")return {legacyRoots:()=>[]};if(id==="./init")return {TOOLS:{}};if(id==="../package.json")return require("./package.json");if(!id.startsWith("."))return require(id);if(!["./managed","./update"].includes(id))return require("./lib/"+id.slice(2));if(mods[id])return mods[id];const mod={exports:{}};vm.runInNewContext(src["lib/"+id.slice(2)+".js"].toString(),{require:imp,module:mod,__dirname:"/pkg/lib",Buffer,process:{cwd:()=>root},console:{log:s=>out.push(s),error:s=>out.push(s)}});return mods[id]=mod.exports};
+ const managed=imp("./managed"),up=imp("./update");
+ tree.set(ap+"/.gitignore",Buffer.from("tmp/'"\\n\"));tree.set(rb,mode===\"listed\"?src[\"RUNBOOK.md\"]:baseline);tree.set(walk,mode===\"bothStale\"?Buffer.from(\"older walk\"):src[\"guides/prototype-walk.md\"]);
+ if(mode"'!=="otherGuide")tree.set(play,["shipped","listed"].includes(mode)&&ref!=="v6-dev"?src["guides/playbook.md"]:Buffer.from("user file"));
+ const files={[rel(rb)]:managed.hashBytes(tree.get(rb))};if(mode!=="otherGuide")files[rel(walk)]=managed.hashBytes(tree.get(walk));if(mode==="listed")files[rel(play)]=managed.hashBytes(tree.get(play));
+ const initial=Buffer.from(JSON.stringify({version:1,files,adoptPending:mode==="pending"}));if(mode!=="pre")tree.set(mf,initial);
+ const run=(dryRun=false)=>{try{return up.run(root,{tools:{},dryRun}).actions.map(a=>a.action.split(" ")[0]).join(",")}catch(e){return e.code}};
+ const snapshot=()=>[rb,walk,play].map(p=>{if(!tree.has(p))return "-";const hash=tree.has(mf)&&JSON.parse(tree.get(mf)).files[rel(p)];return !hash?"unlisted":managed.hashBytes(tree.get(p))===hash?"ok":"wrong"}).join("/");
+ const original=Buffer.from(tree.get(deny));const dry=run(true);assert(!events.length); const cli=up.cli([]); console.log(mode,cli,out.join("'"\\n\"),snapshot()); out.length=0;const result=run();assert(tree.get(deny).equals(original));assert.strictEqual(fds.size,0);
+ if(ref===\"HEAD\"){assert(hits>=2);if(mode===\"listed\")assert.strictEqual(result,\"EACCES\");else{assert(result.includes(\"unmanaged\"));assert("'!JSON.parse(tree.get(mf)).adoptPending);assert(snapshot().startsWith("ok/"));assert(!JSON.parse(tree.get(mf)).files[rel(deny)]);}}
+ const state=snapshot(),written=events.join(",");if(false){const status=up.cli([]);console.log("CLI",mode,status,out.join(" "))}
+ deny=null;console.log(ref,mode,result,"writes",written,state,"retry",run(),snapshot());
+ }
+}'"'" in /root/terra/asd-v62-code
+ succeeded in 0ms:
+unlisted 0   ✓ apriori/runbook.md  (updated)
+  · apriori/guides/prototype-walk.md  (up-to-date)
+  · apriori/guides/playbook.md  (unmanaged (skipped — not created by this tool; delete it and rerun 'apriori init --tools <t>' to hand it back to the tool))
+
+  1 file(s) refreshed to apriori-cli 6.1.1.
+  (user-owned files — process-config.md, specs/, changes/, rules files — are never touched.) ok/ok/unlisted
+HEAD unlisted up-to-date,up-to-date,unmanaged writes runbook,managed ok/ok/unlisted retry up-to-date,up-to-date,unmanaged ok/ok/unlisted
+listed 1   EACCES ok/ok/ok
+HEAD listed EACCES writes  ok/ok/ok retry up-to-date,up-to-date,up-to-date ok/ok/ok
+
+codex
+# Code review v8 — playbook-guide
+
+Reviewed `feature/playbook-guide` at `77f62f4`, including the round-eight fix and the cumulative change against `v6-dev`.
+
+## Round-seven finding
+
+- CR-16: ADDRESSED — An unreadable unlisted guide is reported `unmanaged`, remains untouched and unrecorded, and no longer prevents the refreshed runbook's digest from being persisted. An unreadable listed guide still propagates the error. PB-02 exercises both cases, including the original failure state and successful retry.
+
+## Verification of the fix
+
+I compared `v6-dev`, round seven and HEAD through their actual update functions using an in-memory filesystem model with injected permission failures.
+
+The original reproduction starts with the `v6-dev` runbook and prototype-walk guide, both listed and unmodified, and an existing unlisted user playbook that cannot be opened for reading.
+
+| Observation | `v6-dev` | Round 7 | HEAD |
+|---|---|---|---|
+| First run | Existing targets up-to-date | Throws after refreshing the runbook | Refreshes and records the runbook, skips the playbook |
+| Runbook digest matches its manifest entry | Yes | No | Yes |
+| Retry after restoring read access | `up-to-date` | `modified` | `up-to-date` |
+| User playbook preserved and unlisted | Yes | Yes | Yes |
+
+The fix also behaved correctly when both existing managed targets needed refreshing, when the project had no manifest, when adoption was pending, and when the read failed after the file was opened.
+
+The shared guide loop applies the same protection to an unreadable unlisted prototype-walk guide. The other guide can still be installed and recorded independently. An unreadable file containing a shipped edition remains unrecorded until a subsequent readable run establishes ownership on proof.
+
+The CLI path reported the skipped unlisted playbook, counted the refreshed runbook and returned success. The listed-guide permission failure returned a nonzero status.
+
+## New substantive findings
+
+None.
+
+I found no remaining regression against `v6-dev` within the stated delivery boundary. The fix preserves the distinction between an unproven ownership candidate and a file whose ownership the manifest already establishes. It leaves the existing descriptor-based adoption and rewrite protections intact.
+
+The round-seven first-install ordering and the round-six manifest and init protections remain consistent with their contracts. The guide, runbook delegation and operator instructions retain the previously reviewed behavior.
+
+## Risk surfaces and evidence
+
+**Examined**
+
+- The ownership-read exception handling, its interaction with both guides, manifest persistence, adoption, dry runs, retry behavior and CLI reporting.
+- PB-02's permission injections and assertions, including preservation of user bytes, absence of an ownership entry, the refreshed runbook's digest and subsequent classification.
+- The cumulative implementation diff, affected callers, update delta, existing prototype-walk management rules and registered boundaries.
+- Comparative in-memory execution against `v6-dev` and round seven. PB-04, PB-05 and PB-06 passed in the read-only environment. The packaged playbook digest matches its registered edition.
+
+**Not independently established**
+
+- The complete reported 932-test suite and GREEN verification were not rerun. The gate invocation skipped its test-command check.
+- Native filesystem behavior across all supported platforms was not exercised.
+- O-01 remains an acceptable uncovered product boundary. The guide's practical effectiveness on its first independently executed requirement remains unverified.
+
+## Install-safety follow-up
+
+FU-01 remains a legitimate separate delivery. Concurrent path substitution, the first post-creation digest window, partial-write recovery, broader dry-run prediction and general recovery from failures during later managed refreshes remain outside this change's stated protection.
+
+The existing recovery rule for a completed but unrecorded guide also remains acceptable. Subsequent adoption requires proof on a locatable descriptor, and platforms unable to establish that proof retain the documented refusal and recovery procedure.
+
+These boundaries do not leave an unresolved implementation finding in this delivery.
+
+## Advisories
+
+None additional. The qualification concerning descriptor availability in the recovery comment addresses the previous advisory.
+
+The gate currently reports the preceding review disposition and pending O-01. Those records remain separate from this implementation verdict.
+
+VERDICT: no spec-vs-code gaps
+tokens used
+330,849
+# Code review v8 — playbook-guide
+
+Reviewed `feature/playbook-guide` at `77f62f4`, including the round-eight fix and the cumulative change against `v6-dev`.
+
+## Round-seven finding
+
+- CR-16: ADDRESSED — An unreadable unlisted guide is reported `unmanaged`, remains untouched and unrecorded, and no longer prevents the refreshed runbook's digest from being persisted. An unreadable listed guide still propagates the error. PB-02 exercises both cases, including the original failure state and successful retry.
+
+## Verification of the fix
+
+I compared `v6-dev`, round seven and HEAD through their actual update functions using an in-memory filesystem model with injected permission failures.
+
+The original reproduction starts with the `v6-dev` runbook and prototype-walk guide, both listed and unmodified, and an existing unlisted user playbook that cannot be opened for reading.
+
+| Observation | `v6-dev` | Round 7 | HEAD |
+|---|---|---|---|
+| First run | Existing targets up-to-date | Throws after refreshing the runbook | Refreshes and records the runbook, skips the playbook |
+| Runbook digest matches its manifest entry | Yes | No | Yes |
+| Retry after restoring read access | `up-to-date` | `modified` | `up-to-date` |
+| User playbook preserved and unlisted | Yes | Yes | Yes |
+
+The fix also behaved correctly when both existing managed targets needed refreshing, when the project had no manifest, when adoption was pending, and when the read failed after the file was opened.
+
+The shared guide loop applies the same protection to an unreadable unlisted prototype-walk guide. The other guide can still be installed and recorded independently. An unreadable file containing a shipped edition remains unrecorded until a subsequent readable run establishes ownership on proof.
+
+The CLI path reported the skipped unlisted playbook, counted the refreshed runbook and returned success. The listed-guide permission failure returned a nonzero status.
+
+## New substantive findings
+
+None.
+
+I found no remaining regression against `v6-dev` within the stated delivery boundary. The fix preserves the distinction between an unproven ownership candidate and a file whose ownership the manifest already establishes. It leaves the existing descriptor-based adoption and rewrite protections intact.
+
+The round-seven first-install ordering and the round-six manifest and init protections remain consistent with their contracts. The guide, runbook delegation and operator instructions retain the previously reviewed behavior.
+
+## Risk surfaces and evidence
+
+**Examined**
+
+- The ownership-read exception handling, its interaction with both guides, manifest persistence, adoption, dry runs, retry behavior and CLI reporting.
+- PB-02's permission injections and assertions, including preservation of user bytes, absence of an ownership entry, the refreshed runbook's digest and subsequent classification.
+- The cumulative implementation diff, affected callers, update delta, existing prototype-walk management rules and registered boundaries.
+- Comparative in-memory execution against `v6-dev` and round seven. PB-04, PB-05 and PB-06 passed in the read-only environment. The packaged playbook digest matches its registered edition.
+
+**Not independently established**
+
+- The complete reported 932-test suite and GREEN verification were not rerun. The gate invocation skipped its test-command check.
+- Native filesystem behavior across all supported platforms was not exercised.
+- O-01 remains an acceptable uncovered product boundary. The guide's practical effectiveness on its first independently executed requirement remains unverified.
+
+## Install-safety follow-up
+
+FU-01 remains a legitimate separate delivery. Concurrent path substitution, the first post-creation digest window, partial-write recovery, broader dry-run prediction and general recovery from failures during later managed refreshes remain outside this change's stated protection.
+
+The existing recovery rule for a completed but unrecorded guide also remains acceptable. Subsequent adoption requires proof on a locatable descriptor, and platforms unable to establish that proof retain the documented refusal and recovery procedure.
+
+These boundaries do not leave an unresolved implementation finding in this delivery.
+
+## Advisories
+
+None additional. The qualification concerning descriptor availability in the recovery comment addresses the previous advisory.
+
+The gate currently reports the preceding review disposition and pending O-01. Those records remain separate from this implementation verdict.
+
+VERDICT: no spec-vs-code gaps
+rc=0

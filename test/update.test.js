@@ -89,9 +89,9 @@ test('UP-02 user-owned files are never touched, nothing new is created', () => {
   // S2 P3 (卡 P3 ④): the shipped config for this tool is now K=2 — both its entries appear.
   // The behaviour under test is unchanged, and now stated explicitly: no OTHER tool's command was created.
   assert.deepStrictEqual(actions.map((a) => a.file).sort(),
-    ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);
-  // prototype-walk-guide: the one creation besides protocol scaffolding is the guide's first install (UP-13)
-  assert.strictEqual(actions.find((a) => a.file === 'apriori/guides/prototype-walk.md').action, 'created (first install)');
+    ['.claude/commands/apriori-discuss.md', '.claude/commands/apriori.md', 'apriori/guides/playbook.md', 'apriori/guides/prototype-walk.md', 'apriori/runbook.md']);
+  // prototype-walk-guide, playbook-guide: the creations besides protocol scaffolding are the guides' first installs (UP-13)
+  for (const g of ['apriori/guides/prototype-walk.md', 'apriori/guides/playbook.md']) assert.strictEqual(actions.find((a) => a.file === g).action, 'created (first install)', g);
   assert.ok(!actions.some((a) => /^\.(codex|opencode|windsurf|cursor)\//.test(a.file)),
     "another tool's command was created");
   assert.ok(!fs.existsSync(path.join(root, '.codex')));
@@ -178,7 +178,7 @@ test('UP-08 a locally modified managed file is protected', () => {
   // first install (prototype-walk-guide, UP-13) — an older CLI never installed it
   const before = JSON.parse(manifestBefore).files, after = JSON.parse(fs.readFileSync(path.join(root, 'apriori', 'managed.json'), 'utf8')).files;
   for (const rel of ['.claude/commands/apriori.md', 'apriori/runbook.md']) assert.strictEqual(after[rel], before[rel], rel);
-  assert.deepStrictEqual(Object.keys(after).sort(), [...Object.keys(before), 'apriori/guides/prototype-walk.md'].sort());
+  assert.deepStrictEqual(Object.keys(after).sort(), [...Object.keys(before), 'apriori/guides/prototype-walk.md', 'apriori/guides/playbook.md'].sort());
   const manifestAfter = fs.readFileSync(path.join(root, 'apriori', 'managed.json'), 'utf8');
   // --dry-run through the CLI: identical classification, nothing written at all
   const { spawnSync } = require('node:child_process');
@@ -213,12 +213,14 @@ test('UP-09 pre-manifest projects are adopted only on proof', () => {
   // guide-2) — where an opened descriptor can be located; elsewhere adoption is held back (batch-recheck-fixes)
   let locatable = false, fd;
   try { fd = fs.openSync(__filename, 'r'); locatable = fs.readlinkSync(`/proc/self/fd/${fd}`).length > 0; } catch { /* no /proc */ } finally { if (fd !== undefined) fs.closeSync(fd); }
-  if (locatable) assert.strictEqual(byFile['apriori/guides/prototype-walk.md'], 'adopted (its bytes are the shipped guide)');
-  else assert.match(byFile['apriori/guides/prototype-walk.md'], /^not refreshed \(skipped — this platform cannot tell where an opened file really is/);
+  for (const g of ['apriori/guides/prototype-walk.md', 'apriori/guides/playbook.md']) {
+    if (locatable) assert.strictEqual(byFile[g], 'adopted (its bytes are the shipped guide)', g);
+    else assert.match(byFile[g], /^not refreshed \(skipped — this platform cannot tell where an opened file really is/, g);
+  }
   // the adoption pass materialized the manifest, covering exactly the proven files + runbook
   const m = JSON.parse(fs.readFileSync(path.join(root, 'apriori', 'managed.json'), 'utf8'));
   assert.deepStrictEqual(Object.keys(m.files).sort(),
-    ['.claude/commands/apriori.md', '.codex/prompts/apriori.md', ...(locatable ? ['apriori/guides/prototype-walk.md'] : []), 'apriori/runbook.md']);
+    ['.claude/commands/apriori.md', '.codex/prompts/apriori.md', ...(locatable ? ['apriori/guides/playbook.md', 'apriori/guides/prototype-walk.md'] : []), 'apriori/runbook.md']);
   // dry-run pre-manifest: no manifest materializes
   const root2 = tmp();
   init.scaffold(root2, ['claude']);

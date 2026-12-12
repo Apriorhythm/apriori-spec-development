@@ -1,5 +1,5 @@
 'use strict';
-// ID-01..ID-06 — version identity (6.1.1, release-6-1-1; 6.1.0 was release-6-1-0, 6.0.0 release-6-0-0), install-time links, the 6.2-stage migration record (6.2 batch A-9).
+// ID-01..ID-06 — version identity (6.3.0, release-6-3-0; before it 6.1.1, 6.1.0, 6.0.0 — there is no 6.2.0), install-time links, the 6.2-stage migration record (6.2 batch A-9).
 //
 // Astra P9/P15, R8: the package said 5.0.0 while the branch spoke 6.2; the copied runbook linked
 // files that are not beside it; the migration record was spread over slices. Pinned here on the
@@ -35,7 +35,7 @@ function packedDir() {
 const runPacked = (args, cwd) => spawnSync('node', [path.join(packedDir(), 'bin', 'apriori.js'), ...args], { encoding: 'utf8', cwd });
 
 test('ID-01 in the packed directory, --version, the runbook header, the installed copy and update\'s target agree', () => {
-  assert.strictEqual(pkg.version, '6.1.1', 'release-6-1-1: the package\'s release identity');
+  assert.strictEqual(pkg.version, '6.3.0', 'release-6-3-0: the package\'s release identity');
   const dir = packedDir();
   const v = runPacked(['--version'], dir);
   assert.strictEqual(v.stdout.trim(), pkg.version);
@@ -69,7 +69,7 @@ test('ID-01 in the packed directory, --version, the runbook header, the installe
   const badRunbook = path.join(bad, 'RUNBOOK.md');
   fs.writeFileSync(badRunbook, fs.readFileSync(badRunbook, 'utf8').replace(/^(>\s*`runbook-version:\s*)[^`]*`/m, '$10.0`'));
   const cb = spawnSync('node', [path.join(bad, 'bin', 'apriori.js'), 'check', '--self', '--specs', specs], { encoding: 'utf8', cwd: bad });
-  assert.match(cb.stdout, /CK-11 RUNBOOK\.md: runbook-version 0\.0 != package 6\.1/, cb.stdout + cb.stderr);
+  assert.match(cb.stdout, /CK-11 RUNBOOK\.md: runbook-version 0\.0 != package 6\.3/, cb.stdout + cb.stderr);
 });
 
 test('ID-02 the INSTALLED runbook copy links nothing as if it were beside it', () => {
@@ -128,30 +128,37 @@ test('ID-05 the runbook finer-behavior pointer names files that actually carry t
   assert.doesNotMatch(concepts, /\bCAS\b/, 'concepts still has no CAS content — the old pointer must not return');
 });
 
-test('ID-06 6.1.1 is the release identity everywhere a reader meets it (release-6-1-1)', () => {
-  assert.strictEqual(pkg.version, '6.1.1');
-  assert.strictEqual(header(fs.readFileSync(path.join(ROOT, 'RUNBOOK.md'), 'utf8')), '6.1', 'a patch release keeps the runbook header at major.minor');
-  // CHANGELOG: 6.1.1, 6.1.0, 6.0.0, 5.0.0 are the first four h2s; every entry since 6.0.0 is filed under a release
+test('ID-06 6.3.0 is the release identity everywhere a reader meets it (release-6-3-0)', () => {
+  assert.strictEqual(pkg.version, '6.3.0');
+  assert.strictEqual(header(fs.readFileSync(path.join(ROOT, 'RUNBOOK.md'), 'utf8')), '6.3', 'a minor release moves the runbook header with it');
+  // CHANGELOG: 6.3.0, 6.1.1, 6.1.0, 6.0.0, 5.0.0 are the first five h2s — no 6.2.0; every entry since 6.0.0 is filed under a release
   const cl = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8');
   const h2 = cl.match(/^## .*$/gm);
-  assert.match(h2[0], /^## 6\.1\.1 — 2026-12-12/, h2[0]);
-  assert.match(h2[1], /^## 6\.1\.0 — 2026-11-01/, `the h2 after 6.1.1 must be 6.1.0, got: ${h2[1]}`);
-  assert.match(h2[2], /^## 6\.0\.0 — 2026-10-23/, `the h2 after 6.1.0 must be 6.0.0, got: ${h2[2]}`);
-  assert.match(h2[3], /^## 5\.0\.0 — /, `the h2 after 6.0.0 must be 5.0.0, got: ${h2[3]}`);
-  assert.doesNotMatch(cl.slice(0, cl.indexOf(h2[3])), /^## Unreleased/m);
-  const sixOneOne = cl.slice(cl.indexOf(h2[0]), cl.indexOf(h2[1]));
-  // a change landing after 6.1.1 is `### Unreleased since 6.1.1 · <name>` inside the 6.1.1 section; no other such heading exists
+  assert.match(h2[0], /^## 6\.3\.0 — 2026-12-12/, h2[0]);
+  assert.match(h2[1], /^## 6\.1\.1 — 2026-12-12/, `the h2 after 6.3.0 must be 6.1.1, got: ${h2[1]}`);
+  assert.match(h2[2], /^## 6\.1\.0 — 2026-11-01/, `the h2 after 6.1.1 must be 6.1.0, got: ${h2[2]}`);
+  assert.match(h2[3], /^## 6\.0\.0 — 2026-10-23/, `the h2 after 6.1.0 must be 6.0.0, got: ${h2[3]}`);
+  assert.match(h2[4], /^## 5\.0\.0 — /, `the h2 after 6.0.0 must be 5.0.0, got: ${h2[4]}`);
+  assert.doesNotMatch(cl.slice(0, cl.indexOf(h2[4])), /^## Unreleased/m);
+  assert.doesNotMatch(cl, /^## 6\.2(?![0-9])/m, 'there is no 6.2 release heading, bare or dotted: that number named a retired working stage');
+  const sixThree = cl.slice(cl.indexOf(h2[0]), cl.indexOf(h2[1]));
+  // a change landing after 6.3.0 is `### Unreleased since 6.3.0 · <name>` inside the 6.3.0 section; no other such heading exists
   const unreleased = cl.match(/^### Unreleased since.*$/gm) || [];
-  for (const h of unreleased) assert.match(h, /^### Unreleased since 6\.1\.1 · \S/, h);
-  assert.strictEqual((sixOneOne.match(/^### Unreleased since.*$/gm) || []).length, unreleased.length, 'every Unreleased entry sits in the 6.1.1 section');
-  for (const name of ['commitment-boundary', 'release-6-1-1']) {
-    assert.match(sixOneOne, new RegExp(`^### ${name}\\b`, 'm'), `${name} is a subsection of 6.1.1`);
+  for (const h of unreleased) assert.match(h, /^### Unreleased since 6\.3\.0 · \S/, h);
+  assert.strictEqual((sixThree.match(/^### Unreleased since.*$/gm) || []).length, unreleased.length, 'every Unreleased entry sits in the 6.3.0 section');
+  for (const name of ['playbook-guide', 'release-6-3-0']) {
+    assert.match(sixThree, new RegExp(`^### ${name}(?=[ :]|$)`, 'm'), `${name} is a subsection of 6.3.0`);
   }
-  assert.match(sixOneOne, /no change to the CLI or the runbook/, 'the 6.1.1 note says what the patch does not touch');
-  assert.match(sixOneOne, /an archived change that passed review can still contain defects/, 'the 6.1.1 note states the evidence as it stands');
-  const sixOne = cl.slice(cl.indexOf(h2[1]), cl.indexOf(h2[2]));
+  assert.match(sixThree, /There is no 6\.2\.0/, 'the 6.3.0 note says why the number skips');
+  assert.match(sixThree, /no playbook has yet been written by an agent following the guide/, 'the 6.3.0 note states the evidence as it stands');
+  const sixOneOne = cl.slice(cl.indexOf(h2[1]), cl.indexOf(h2[2]));
+  for (const name of ['commitment-boundary', 'release-6-1-1']) {
+    assert.match(sixOneOne, new RegExp(`^### ${name}(?=[ :]|$)`, 'm'), `${name} is a subsection of 6.1.1`);
+  }
+  assert.match(sixOneOne, /an archived change that passed review can still contain defects/, 'the 6.1.1 note is kept');
+  const sixOne = cl.slice(cl.indexOf(h2[2]), cl.indexOf(h2[3]));
   for (const name of ['gates-note-command', 'runtime-evidence-not-reviewable', 'discriminating-examples', 'ground-writeback-trace', 'writeback-fate-default', 'source-conflict-entry-points', 'preserve-source-outcomes', 'release-6-1-0']) {
-    assert.match(sixOne, new RegExp(`^### ${name}\\b`, 'm'), `${name} is a subsection of 6.1.0`);
+    assert.match(sixOne, new RegExp(`^### ${name}(?=[ :]|$)`, 'm'), `${name} is a subsection of 6.1.0`);
   }
   assert.match(sixOne, /not a general guarantee of zero data loss/, 'the 6.1.0 release note is kept');
   // MIGRATING: the opening names the releases; no section is labelled (Unreleased)
@@ -160,6 +167,8 @@ test('ID-06 6.1.1 is the release identity everywhere a reader meets it (release-
   assert.match(opening, /6\.0\.0 is the first release of the 6 line/);
   assert.match(opening, /6\.1\.0 \(2026-11-01\) is a minor release of the 6 line: nothing to migrate from 6\.0\.0/);
   assert.match(opening, /6\.1\.1 \(2026-12-12\) is a patch release: nothing to migrate from 6\.1\.0/);
+  assert.match(opening, /6\.3\.0 \(2026-12-12\) is a minor release of the 6 line/);
+  assert.match(opening, /there is no 6\.2\.0/);
   assert.doesNotMatch(mig, /\(Unreleased\)/);
   // no runtime message names the retired working stage: scan lib/ and bin/ with comments stripped
   const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/[^'"`\n]*$/gm, '');

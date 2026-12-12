@@ -6,6 +6,8 @@ The 3.0.0 stability promise — CLI surface & flags, `--json` shapes, the delta 
 
 **6.1.1 (2026-12-12) is a patch release: nothing to migrate from 6.1.0.** It changes the README and VISION text only; the CLI, the runbook (its header stays `6.1`) and every `--json` shape are unchanged.
 
+**6.3.0 (2026-12-12) is a minor release of the 6 line** (there is no 6.2.0 — that number named an internal working stage and is not reused). Run `apriori update` in each project: it refreshes the runbook copy (header `6.3`) and installs `apriori/guides/playbook.md`. Nothing else is required; what changes for a project is in the `playbook-guide` section below.
+
 ## fence-tilde-readers — `~~~` fences are fences everywhere
 
 - A block fenced with `~~~` (a line of three or more tildes, closed by a bare line of at least as many) is now opaque to every structural reader, as a backtick-fenced block always was: a config row, `#### Scenario:` or `### Requirement:` heading, `source-commit:` stamp or `VERDICT:` line inside one no longer takes effect. If you relied on a tilde-fenced row or heading being live, move it out of the fence. Backtick-fenced content reads exactly as before; an inline `~~~` is ordinary text.

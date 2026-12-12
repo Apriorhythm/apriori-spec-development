@@ -8,14 +8,22 @@
 
 ## What is this & how to use it
 
-**apriori** is a spec-driven workflow for AI coding, plus a zero-dependency CLI (`apriori-cli`) that makes your specs **executable**: a scenario with no bound test is reported, and `verify` refuses to go green until tests actually ran and nothing attributable fails — so "spec'd but never built" is caught by a command, not by eyeballing a diff. You drive an AI agent through a state machine — refine the spec, adversarial review by a *different* model, implement, archive — stopping at the human gates that matter.
+**apriori** is a spec-driven workflow for AI coding, plus a zero-dependency CLI (`apriori-cli`) that makes your specs **executable**: a scenario with no bound test is reported, and `verify` refuses to go green until tests actually ran and nothing attributable fails — so a scenario with no test behind it is surfaced by a command rather than left to eyeballing a diff. What a green does and does not mean is set out [below](#what-it-checks-what-it-asks-for-and-what-is-not-shown). You drive an AI agent through a state machine — refine the spec, adversarial review by a *different* model, implement, archive — stopping at the human gates that matter.
 
 Humans start with the Quickstart below; AI agents read the self-contained [RUNBOOK.md](./RUNBOOK.md) instead and never need this handbook. apriori answers in **whatever language you write in** (pin it with `apriori init --language 中文` if you prefer).
 
 <p align="center">
   <img src="docs/demo.gif" alt="apriori CLI loop: verify reports GAPS in red, a test bound to the scenario turns it GREEN, gate PASS, archive merged" width="820">
-  <br><sub><b>spec → red → green → gate → archive.</b> <code>verify</code> refuses to go green until there is real, passing test evidence for the change — a false &ldquo;done&rdquo; is caught by a command, not by eyeballing a diff. <i>(Recorded on the 4.x CLI: the gate rows differ in 6.0.0, the loop does not.)</i></sub>
+  <br><sub><b>spec → red → green → gate → archive.</b> Here <code>verify</code> stays red until the test really runs and passes — a &ldquo;done&rdquo; with no test run behind it is caught by a command, not by eyeballing a diff. <i>(Recorded on the 4.x CLI: the gate rows differ in 6.0.0, the loop does not.)</i></sub>
 </p>
+
+## What it checks, what it asks for, and what is not shown
+
+Three strengths of claim — read a green `verify`, a passed review and an archived change with them in mind.
+
+- **Checked by the tool.** Mechanical checks, each made by its own command. `verify` requires real evidence that tests ran and that nothing attributable fails (the one exception: a change with no scenario in its scope, such as a pure removal, can be green with nothing executed), and reports scenarios with no bound test — a binding gap is a diagnostic and does not by itself block green. `gate` aggregates the mechanical checks for one change into one exit code; PASS is not a human decision. `archive` refuses a change that fails its preflight and, with `--write`, merges the change's delta into the spec store. `apriori note` stamps a process record with the CLI's clock. A command succeeding means its own checks passed — not that the scenarios say the right thing, that every scenario is implemented, or that the tests prove them.
+- **Required by the workflow.** Rules the runbook asks the agent to follow, which no command can confirm were followed well: a runtime behavior no test executes is run once and what was observed is recorded; where no source authorizes losing it, the part of a stored structure the change does not edit keeps its content and meaning, or the edit is refused or made read-only explicitly; a review suggestion that would change a result the source states goes back to the source, and a conflict is left to the owner; one independent review happens before delivery. A rule being required is not a result being guaranteed. **An archived change that passed review can still contain defects** — in the maintainers' own use, reviews, walkthroughs and QA run after archive have found some.
+- **Not shown.** There is no evidence so far that apriori gives higher overall correctness, that the same model is more correct or cheaper with it than without it, or that the independent review reliably finds every kind of implementation error. The few head-to-head comparisons run so far are small and showed no stable difference in delivered correctness. The evidence note under 6.1.0 in [CHANGELOG.md](./CHANGELOG.md) states what has been observed.
 
 ## Quickstart
 

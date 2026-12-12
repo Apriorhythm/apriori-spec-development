@@ -8,6 +8,8 @@
 
 > **Non-blocking guidance.** This file adds no gate and no exit condition; nothing in the workflow reads it as a requirement. The only obligation it creates: a change that *conflicts* with it records why, as a `decision` line in that change's `## Reality Check`. It exists so that the line's improvements accumulate in one direction instead of scattering.
 
+> **What this file does not claim.** The endgame below is a direction, not a result already delivered. What the tool checks today, what the workflow only asks for, and what has not been shown are set out in [README.md](./README.md#what-it-checks-what-it-asks-for-and-what-is-not-shown).
+
 ## 1. The Endgame
 
 Scenarios become **executable**: the spec *is* the test suite. Every scenario is an assertion that runs; the prose handbook of a system is *generated from* its assertions, not maintained beside them. At that point the Specify↔Build consistency problem — "spec'd but not implemented, implemented but never spec'd" — disappears by construction, and the LLM's role in verification shrinks to judging what assertions cannot express: intent, taste, product fit.

@@ -1,5 +1,35 @@
 # Changelog
 
+## 6.1.1 — 2026-12-12 · the handbook states what is checked, what is asked for, and what is not shown
+
+**What this version is.** A patch release with no change to the CLI or the runbook. The README (English and
+Chinese) gains a section that separates what each command checks mechanically, what the workflow only asks
+the agent to do, and what has not been shown; the intro's closing clause and the demo caption are narrowed
+to match it; VISION points to the section. The runbook header stays `6.1`, so a project's runbook copy is
+unchanged and `apriori update` has nothing to refresh.
+
+**Evidence, stated as it stands.** No new evidence about correctness comes with this release. The section
+restates the 6.1.0 note in the handbook itself: higher overall correctness, an advantage or a saving over
+working without apriori, and a review that reliably finds every kind of implementation error are not shown,
+and an archived change that passed review can still contain defects.
+
+### commitment-boundary (2026-12-12) — what the tool checks, what the workflow asks for, what is not shown
+
+README / README_cn gain the section "What it checks, what it asks for, and what is not shown". `verify`
+needs real evidence that tests ran and no attributable failure (a change with no scenario in its scope, such
+as a pure removal, can be green with nothing executed) and reports binding gaps as diagnostics that do not by
+themselves block green; `gate` PASS is not a human decision; `archive` refuses a change that fails its
+preflight and merges with `--write`; `apriori note` stamps with the CLI's clock; a command succeeding means
+only its own checks passed. The runbook's rules on runtime evidence, stored content, source-stated results
+and the one independent review are listed as requirements, not results. The intro no longer says a scenario
+that was never built is caught by a command. VISION / VISION_cn point to the section. Docs only.
+
+### release-6-1-1: the release identity is 6.1.1
+
+`package.json` and `apriori --version` say `6.1.1`; the runbook header stays `runbook-version: 6.1` (CK-11
+compares major.minor); MIGRATING's opening names 6.1.1 as a patch release with nothing to migrate; the cli
+identity requirement and ID-01 / ID-06 are restated for 6.1.1.
+
 ## 6.1.0 — 2026-11-01 · stamped process records, and tighter rules for runtime evidence, stored structures and source outcomes
 
 **What this version is.** The v6-dev line as of this entry: 6.0.0 plus the seven changes below, filed

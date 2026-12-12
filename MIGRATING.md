@@ -4,6 +4,8 @@ The 3.0.0 stability promise — CLI surface & flags, `--json` shapes, the delta 
 
 **6.1.0 (2026-11-01) is a minor release of the 6 line: nothing to migrate from 6.0.0.** It adds the `apriori note` command (it stamps `gates:` entries with the CLI's clock) and an `advisories` field to `status --json`, and tightens the runbook's rules on runtime evidence, write-back to stored structures and source outcomes (CHANGELOG `## 6.1.0`). No flag, `--json` field, delta format, flow-state field or `apriori/` path changes meaning; run `apriori update` to refresh a project's runbook copy (`runbook-version: 6.1`). Consumers that validate `status --json` fields strictly need to accept `advisories`.
 
+**6.1.1 (2026-12-12) is a patch release: nothing to migrate from 6.1.0.** It changes the README and VISION text only; the CLI, the runbook (its header stays `6.1`) and every `--json` shape are unchanged.
+
 ## fence-tilde-readers — `~~~` fences are fences everywhere
 
 - A block fenced with `~~~` (a line of three or more tildes, closed by a bare line of at least as many) is now opaque to every structural reader, as a backtick-fenced block always was: a config row, `#### Scenario:` or `### Requirement:` heading, `source-commit:` stamp or `VERDICT:` line inside one no longer takes effect. If you relied on a tilde-fenced row or heading being live, move it out of the fence. Backtick-fenced content reads exactly as before; an inline `~~~` is ordinary text.
